@@ -199,6 +199,19 @@ test('endpoint identity changes invalidate reuse', async () => {
     expect(second).toHaveBeenCalledTimes(1);
 });
 
+test('an ordinary response without metadata cannot adopt a new operation identity', async () => {
+    const endpoint = vi.fn(async ({ meta }: any) => meta.gql ?? 'original');
+    const Query = createQuery('OperationQuery', { data: types.string, endpoint });
+    const client = new QueryClient({
+        RootStore: createRootStore({ query: types.optional(Query, {}) }),
+        queryOptions: { staleTime: Infinity },
+    }).init();
+    const query = client.rootStore.query;
+    await client.query(query);
+    expect(await client.query(query, { meta: { gql: 'other' } })).toBe('other');
+    expect(endpoint).toHaveBeenCalledTimes(2);
+});
+
 test.each([false, true])(
     'failures reject every caller, are excluded from dehydration, and can retry (sync=%s)',
     async (sync) => {
@@ -256,9 +269,9 @@ test('hydrated fresh results preserve their timestamp and can be dehydrated agai
     browser.client.hydrate(state);
     expect(await browser.client.query(browser.query)).toBe(browser.query.data);
     expect(browser.client.dehydrate().queries).toEqual(state.queries);
-    // New operation metadata cannot be assumed to match server-only metadata.
+    // Hydration omitted server metadata; the first matching client use supplies it.
     await browser.client.query(browser.query, browser.options);
-    expect(browser.endpoint).toHaveBeenCalledTimes(1);
+    expect(browser.endpoint).not.toHaveBeenCalled();
 });
 
 test('joins an adopted stream and can dehydrate it while pending or settled', async () => {

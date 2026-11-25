@@ -232,3 +232,129 @@ test('client query joins a request started by useQuery', async () => {
     expect(query.data).toEqual({ value: 'joined' });
     expect(client.dehydrate().queries[0].result).toEqual({ value: 'joined' });
 });
+
+test.each(hooks.flatMap((hook) => [false, true].map((pending) => ({ ...hook, pending }))))(
+    '$name associates hydrated metadata for a later hover (pending=$pending)',
+    async ({ useHook, infinite, pending }) => {
+        const client = setup();
+        const { endpoint, QueryClientProvider } = client;
+        const meta = { ...client.meta, gql: client.meta.document };
+        const query = infinite ? client.infiniteQuery : client.query;
+        const { state, resolve } = hydrationState(pending, infinite);
+        const Probe = ({ metadata }: { metadata: TestMeta & { gql: unknown } }) => {
+            useHook(client, metadata);
+            return null;
+        };
+        const view = render(
+            <QueryClientProvider>
+                <HydrationBoundary state={state}>
+                    <React.Suspense fallback={null}>
+                        <Probe metadata={meta} />
+                    </React.Suspense>
+                </HydrationBoundary>
+            </QueryClientProvider>,
+        );
+        if (pending) {
+            await act(async () => resolve({ value: 'server' }));
+        }
+        const cachedAt = query.cachedAt;
+        await act(async () => {
+            expect(await client.client.query(query, hookOptions(meta))).toBe(query.data);
+        });
+        expect(query.data).toEqual({ value: 'server' });
+        expect(query.cachedAt).toBe(cachedAt);
+        expect(endpoint).not.toHaveBeenCalled();
+        expect(client.client.dehydrate().queries[0]).not.toHaveProperty('meta');
+
+        // Registering another document must not relabel the existing result a second time.
+        const otherMeta = { document: { kind: 'Document', name: 'other' }, gql: 'other' };
+        view.rerender(
+            <QueryClientProvider>
+                <Probe metadata={otherMeta} />
+            </QueryClientProvider>,
+        );
+        await act(async () => {
+            await client.client.query(query, hookOptions(otherMeta));
+        });
+        expect(endpoint).toHaveBeenCalledTimes(1);
+        expect(query.data).toEqual({ value: 'other' });
+    },
+);
+
+test.each([false, true])(
+    'the first imperative use associates metadata with hydration (pending=%s)',
+    async (pending) => {
+        const { client, query, endpoint, meta } = setup();
+        const metadata = { ...meta, gql: meta.document };
+        const options = hookOptions(metadata);
+        const { state, resolve } = hydrationState(pending);
+        client.hydrate(state);
+        const result = client.query(query, options);
+        const joined = client.query(query, options);
+        expect(endpoint).not.toHaveBeenCalled();
+        if (pending) resolve({ value: 'server' });
+        expect(await result).toBe(query.data);
+        expect(await joined).toBe(query.data);
+        expect(query.data).toEqual({ value: 'server' });
+        expect(await client.query(query, options)).toBe(query.data);
+        expect(endpoint).not.toHaveBeenCalled();
+        await query.refetch();
+        expect(endpoint.mock.calls[0][0].meta).toBe(options.meta);
+    },
+);
+
+test.each(['request', 'pagination'] as const)(
+    'a disabled hook with different %s cannot bind hydrated metadata',
+    async (variable) => {
+        const { client, infiniteQuery: query, endpoint, meta, QueryClientProvider } = setup();
+        const { state } = hydrationState(false, true);
+        state.queries[0].pagination = { page: 1 };
+        client.hydrate(state);
+        const wrongMeta = { document: { kind: 'Document', name: 'wrong' }, gql: 'wrong' };
+        const Probe = () => {
+            useInfiniteQuery(query, {
+                request: { id: variable === 'request' ? '2' : '1' },
+                pagination: { page: variable === 'pagination' ? 2 : 1 },
+                meta: wrongMeta,
+                enabled: false,
+            });
+            return null;
+        };
+        render(<Probe />, { wrapper: QueryClientProvider });
+        await act(async () => {
+            await client.query(query, { ...hookOptions(meta), pagination: { page: 1 } });
+        });
+        expect(query.data).toEqual({ value: 'server' });
+        expect(endpoint).not.toHaveBeenCalled();
+    },
+);
+
+test('hydration with existing client metadata cannot be rebound to another operation', async () => {
+    const { client, query, endpoint, meta } = setup();
+    await client.query(query, hookOptions(meta));
+    const { state } = hydrationState();
+    client.hydrate(state);
+    endpoint.mockClear();
+    const otherMeta = { document: { kind: 'Document', name: 'other' }, gql: 'other' };
+    await client.query(query, hookOptions(otherMeta));
+    expect(query.data).toEqual({ value: 'other' });
+    expect(endpoint).toHaveBeenCalledTimes(1);
+});
+
+test.each(['stale', 'invalidated', 'endpoint'] as const)(
+    'binding hydrated metadata still fetches when %s',
+    async (reason) => {
+        const { client, query, endpoint, meta } = setup();
+        const { state } = hydrationState();
+        state.queries[0].cachedAt = Date.now() - 10_000;
+        client.hydrate(state);
+        if (reason === 'invalidated') query.invalidate();
+        const replacement = vi.fn(async () => ({ value: 'other endpoint' }));
+        if (reason === 'endpoint') query.__MstQueryHandler.options.endpoint = replacement;
+        await client.query(query, {
+            ...hookOptions(meta),
+            staleTime: reason === 'stale' ? 5_000 : Infinity,
+        });
+        expect(reason === 'endpoint' ? replacement : endpoint).toHaveBeenCalledTimes(1);
+    },
+);
