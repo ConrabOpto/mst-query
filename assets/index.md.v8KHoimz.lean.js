@@ -1,0 +1,1 @@
+import{_ as t,o as a,c as r,a2 as s}from"./chunks/framework.D0e0vl2s.js";const c=JSON.parse('{"title":"Learn mst-query","description":"","frontmatter":{},"headers":[],"relativePath":"index.md","filePath":"index.md"}'),o={name:"index.md"};function n(i,e,d,h,u,l){return a(),r("div",null,[...e[0]||(e[0]=[s("",9)])])}const f=t(o,[["render",n]]);export{c as __pageData,f as default};
