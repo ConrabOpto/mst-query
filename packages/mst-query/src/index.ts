@@ -30,6 +30,7 @@ export type {
     DehydratedState,
     DehydratedQuery,
     RefetchOnWindowFocus,
+    QueryOptions,
     Retry,
     RetryDelay,
     RetryOptions,

@@ -84,7 +84,7 @@ const setupClient = (staleTime = 60_000) => {
     };
 };
 
-const prefetchState = async (prefetch: (server: QueryClient<typeof Root>) => Promise<void>) => {
+const prefetchState = async (prefetch: (server: QueryClient<typeof Root>) => Promise<unknown>) => {
     const server = createClient();
     await prefetch(server);
     const state = server.dehydrate();
@@ -108,10 +108,10 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err
     }
 }
 
-test('prefetchQuery accepts a query map and dehydrate locates the entry by map path and key', async () => {
+test('queryClient.query accepts a query map and dehydrate locates the entry by map path and key', async () => {
     const server = createClient();
-    await server.prefetchQuery(server.rootStore.items, { request: { id: 'a' } });
-    await server.prefetchQuery(server.rootStore.items, { request: { id: 'a' }, scope: 'side' });
+    await server.query(server.rootStore.items, { request: { id: 'a' } });
+    await server.query(server.rootStore.items, { request: { id: 'a' }, scope: 'side' });
 
     const entry = server.rootStore.items.get({ id: 'a' })!;
     expect(entry.data?.value).toBe('item a');
@@ -135,10 +135,55 @@ test('prefetchQuery accepts a query map and dehydrate locates the entry by map p
     ]);
 });
 
+test('map callers join matching operations and queue different metadata on the same entry', async () => {
+    const client = createClient();
+    const items = client.rootStore.items;
+    const pending = createDeferred<{ value: string }>();
+    fetchItem.mockReturnValueOnce(pending.promise);
+    const options = { request: { id: 'a' }, meta: { document: 'first' } };
+    const first = client.query(items, options);
+    const joined = items.query(options);
+    const nextOptions = { ...options, meta: { document: 'second' } };
+    const next = client.query(items, nextOptions);
+    const joinedNext = client.query(items, nextOptions);
+    expect(fetchItem).toHaveBeenCalledTimes(1);
+
+    pending.resolve({ value: 'first' });
+    expect((await first)?.value).toBe('first');
+    expect((await joined).result).toEqual({ value: 'first' });
+    expect(await joinedNext).toBe(await next);
+    expect((await next)?.value).toBe('item a');
+    expect(fetchItem).toHaveBeenCalledTimes(2);
+    expect(client.dehydrate().queries[0].result).toEqual({ value: 'item a' });
+});
+
+test('a pending client query keeps an unused map entry alive until cancellation settles', async () => {
+    const client = new QueryClient({
+        RootStore: Root,
+        queryOptions: { cacheTime: 0, retry: false },
+    }).init();
+    cleanups.push(() => destroy(client.rootStore));
+    const items = client.rootStore.items;
+    const options = { request: { id: 'a' } };
+    const pending = createDeferred<{ value: string }>();
+    fetchItem.mockReturnValueOnce(pending.promise);
+    const first = client.query(items, options);
+    const joined = client.query(items, options);
+    await wait(0);
+    expect(items.get(options.request)).toBeDefined();
+    items.abort(options);
+    pending.resolve({ value: 'obsolete' });
+    const results = await Promise.allSettled([first, joined]);
+    expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+    expect(client.dehydrate().queries).toEqual([]);
+    await wait(0);
+    expect(items.get(options.request)).toBeUndefined();
+});
+
 test('hydrate creates missing map entries, including scoped and infinite ones', async () => {
     const state = await prefetchState(async (server) => {
-        await server.prefetchQuery(server.rootStore.items, { request: { id: 'a' }, scope: 'side' });
-        await server.prefetchQuery(server.rootStore.pages, {
+        await server.query(server.rootStore.items, { request: { id: 'a' }, scope: 'side' });
+        await server.query(server.rootStore.pages, {
             request: { id: 'p' },
             pagination: { offset: 20 },
         });
@@ -161,7 +206,7 @@ test('hydrate creates missing map entries, including scoped and infinite ones', 
 
 test('HydrationBoundary renders a map entry during the first render without fetching', async () => {
     const state = await prefetchState((server) =>
-        server.prefetchQuery(server.rootStore.items, { request: { id: 'a' } }),
+        server.query(server.rootStore.items, { request: { id: 'a' } }),
     );
     const { items, render } = setupClient();
 
@@ -187,7 +232,7 @@ test('HydrationBoundary streams a pending map entry into useInfiniteQuery', asyn
     const deferred = createDeferred<any>();
     const state = await prefetchState(async (server) => {
         fetchPage.mockReturnValueOnce(deferred.promise);
-        server.prefetchQuery(server.rootStore.pages, {
+        server.query(server.rootStore.pages, {
             request: { id: 'p' },
             pagination: { offset: 0 },
         });
@@ -216,7 +261,7 @@ test('HydrationBoundary streams a pending map entry into useInfiniteQuery', asyn
 
 test('hydrate warns about map entries whose map or key does not match', async () => {
     const state = await prefetchState((server) =>
-        server.prefetchQuery(server.rootStore.items, { request: { id: 'a' } }),
+        server.query(server.rootStore.items, { request: { id: 'a' } }),
     );
     const [entry] = state.queries;
     const mismatched: DehydratedState = {
@@ -241,7 +286,7 @@ test('useSuspenseQuery suspends on a streamed map entry and renders when it reso
     const deferred = createDeferred<any>();
     const state = await prefetchState(async (server) => {
         fetchItem.mockReturnValueOnce(deferred.promise);
-        server.prefetchQuery(server.rootStore.items, { request: { id: 'a' } });
+        server.query(server.rootStore.items, { request: { id: 'a' } });
     });
     const { items, render } = setupClient();
 
@@ -268,7 +313,7 @@ test('useSuspenseInfiniteQuery suspends on a streamed infinite map entry', async
     const deferred = createDeferred<any>();
     const state = await prefetchState(async (server) => {
         fetchPage.mockReturnValueOnce(deferred.promise);
-        server.prefetchQuery(server.rootStore.pages, {
+        server.query(server.rootStore.pages, {
             request: { id: 'p' },
             pagination: { offset: 0 },
         });

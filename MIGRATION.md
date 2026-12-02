@@ -11,9 +11,11 @@ mst-query 5 requires React 19, MobX 7 and mobx-state-tree 9:
 | `mobx`            | `>=6.0.0`      | `>=7.0.0`      |
 | `mobx-state-tree` | `>=5.0.0`      | `>=9.0.0`      |
 
-Version 5 also includes everything added after 4.12: server components and streaming
-(`prefetchQuery`, `dehydrate`, `HydrationBoundary`, `useSuspenseQuery`), the `client` prop on
-`QueryClientProvider`, multiple query clients, and `<Activity>` support. These are additive.
+Version 5 carries forward the 4.13.5 streaming and hydration APIs, per-request query clients,
+multiple React contexts and `<Activity>` support. Keep using `queryClient.query` for imperative
+fetching. It also accepts a query map with a request and optional scope. If you used
+`prefetchQuery` in an earlier alpha, switch to `queryClient.query`. It returns normalized data
+and rejects on failure. Handle that rejection when starting a background or streamed request.
 
 ## Breaking changes
 
@@ -144,8 +146,10 @@ see [Garbage collection](README.md#garbage-collection).
   of from when it was applied, so such data may refetch right away.
 - A mutation's `isPending` stays `true` until all of its overlapping or queued calls finish,
   instead of turning `false` when the first one does.
-- Query endpoints that throw synchronously now produce an `error` result, like a rejected promise,
-  instead of throwing from `query()` or `refetch()`. Mutations still throw.
+- A synchronous throw from a query endpoint follows the same retry and error handling as a
+  rejected promise. Model `query()` and `refetch()` expose the final error in the result.
+  `queryClient.query()` rejects. A synchronous throw from a mutation endpoint now rejects
+  `mutate()`. In 4.13.5 it returned an error result.
 - `useVolatileQuery` uses the latest `endpoint` option instead of the one from the first render.
 - For singleton infinite queries, only a change of the `pagination` option loads more pages; a
   fixed `pagination` option is an initial value. Loading pages both by changing `pagination` and by
@@ -169,7 +173,7 @@ see [Garbage collection](README.md#garbage-collection).
   `useSuspenseInfiniteQuery` accept query maps and map entries, stop suspending as soon as
   data is set (for example by an endpoint streaming with `setData`), and keeps query map entries
   for at least one second so they aren't evicted before the component mounts.
-- **Server rendering** works with query maps: pass a map to `prefetchQuery`, and hydration creates
+- **Server rendering** works with query maps: pass a map to `queryClient.query`, and hydration creates
   the matching entry on the client.
 
 ## Packaging

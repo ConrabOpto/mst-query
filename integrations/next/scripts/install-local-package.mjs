@@ -11,7 +11,6 @@ const packDir = join(appDir, '.pack');
 rmSync(packDir, { recursive: true, force: true });
 mkdirSync(packDir);
 
-execSync('npm run build', { cwd: packageDir, stdio: 'inherit' });
 execSync(`npm pack --pack-destination "${packDir}"`, { cwd: packageDir, stdio: 'inherit' });
 
 const tarball = readdirSync(packDir).find((file) => file.endsWith('.tgz'));

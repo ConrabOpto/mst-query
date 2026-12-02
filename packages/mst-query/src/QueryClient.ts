@@ -39,21 +39,20 @@ export type DehydratedState = {
     queries: DehydratedQuery[];
 };
 
-type Prefetchable =
+type QuerySource =
     | Instance<QueryReturnType>
     | Instance<InfiniteQueryReturnType>
     | Instance<QueryMapReturnType>
     | Instance<InfiniteQueryMapReturnType>;
 
-type PrefetchOptions<T extends Prefetchable> = {
+export type QueryOptions<T extends QuerySource> = {
     request?: SnapshotIn<EntryOf<T>['variables']['request']>;
     /** Selects a query map entry; ignored by singleton queries. */
     scope?: string;
     pagination?: any;
     meta?: { [key: string]: any };
+    staleTime?: number;
 };
-
-const noop = () => {};
 
 // Requestless queries use a symbol sentinel, which can't be serialized
 const serializable = (value: unknown) => (typeof value === 'symbol' ? undefined : value);
@@ -184,26 +183,31 @@ export class QueryClient<T extends IAnyModelType> {
         return this.queryStore.hasPendingMutations(node);
     }
 
-    // Never rejects; await it to block on the data, or leave it pending to stream it
-    prefetchQuery<T extends Prefetchable>(
+    // Returns normalized data once the selected query has applied its result.
+    async query<T extends QuerySource>(
         query: T,
-        options: PrefetchOptions<T> = {},
-    ): Promise<void> {
-        if ((query as any).isQueryCollection) {
-            const entry = (query as any).getOrCreate(options);
-            return entry.__MstQueryHandler
-                .prefetch({ ...options, request: entry.variables.request })
-                .then(noop, noop);
-        }
-        return (query as any).__MstQueryHandler.prefetch(options).then(noop, noop);
+        options: QueryOptions<T> = {},
+    ): Promise<EntryOf<T>['data']> {
+        const collection = (query as any).isQueryCollection;
+        const entry = collection ? (query as any).getOrCreate(options) : query;
+        return entry.__MstQueryHandler.fetch({
+            ...options,
+            request: collection ? entry.variables.request : options.request,
+            staleTime: options.staleTime ?? this.config.queryOptions?.staleTime,
+        });
     }
 
     dehydrate(): DehydratedState {
         const queries: DehydratedQuery[] = [];
         for (const query of this.queryStore.getAllQueries()) {
             const handler = query.__MstQueryHandler;
-            const response = handler.prefetchedResponse;
-            if (!response || response.status === 'error' || getRoot(query) !== this.rootStore) {
+            const response = handler.response;
+            if (
+                !handler.dehydrateEnabled ||
+                !response ||
+                response.status === 'error' ||
+                getRoot(query) !== this.rootStore
+            ) {
                 continue;
             }
             const variables = getSnapshot<any>(query.variables);
@@ -262,10 +266,11 @@ export class QueryClient<T extends IAnyModelType> {
             if (entry.promise) {
                 handler.adopt(entry.promise, variables);
             } else {
-                handler.hydrate(entry.result, { ...variables, enabled: true });
-                if (entry.cachedAt !== undefined) {
-                    handler.cachedAt = new Date(entry.cachedAt);
-                }
+                handler.hydrate(entry.result, {
+                    ...variables,
+                    enabled: true,
+                    initialDataUpdatedAt: entry.cachedAt,
+                });
             }
         }
         return deferred;

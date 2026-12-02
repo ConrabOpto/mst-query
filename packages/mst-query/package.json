@@ -1,6 +1,6 @@
 {
     "name": "mst-query",
-    "version": "5.0.0",
+    "version": "5.0.0-alpha.0",
     "description": "Query library for mobx-state-tree",
     "source": "src/index.ts",
     "type": "module",
@@ -19,6 +19,7 @@
     },
     "scripts": {
         "build": "tsdown",
+        "prepack": "npm run build",
         "typecheck": "tsc --noEmit",
         "watch": "vitest",
         "test": "vitest run",

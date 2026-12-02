@@ -40,8 +40,8 @@ const renderInActivity = (
     const result = render(ui('visible'));
     return {
         ...result,
-        hide: () => act(() => result.rerender(ui('hidden'))),
-        show: () => act(() => result.rerender(ui('visible'))),
+        hide: () => act(async () => result.rerender(ui('hidden'))),
+        show: () => act(async () => result.rerender(ui('visible'))),
     };
 };
 
