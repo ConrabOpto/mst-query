@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/typedoc/typedoc-config.schema.json",
+  "name": "Public API",
+  "entryPoints": [
+    "../packages/mst-query/src/index.ts"
+  ],
+  "tsconfig": "../packages/mst-query/tsconfig.build.json",
+  "plugin": [
+    "typedoc-plugin-markdown"
+  ],
+  "out": "reference/api",
+  "entryFileName": "index.md",
+  "readme": "none",
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "hidePageHeader": true,
+  "hideBreadcrumbs": true,
+  "useCodeBlocks": true,
+  "useHTMLEncodedBrackets": true,
+  "validation": {
+    "notExported": false
+  },
+  "disableGit": false,
+  "expandObjects": true,
+  "expandParameters": false
+}

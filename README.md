@@ -58,6 +58,8 @@ const MesssageView = observer((props) => {
 
 # Documentation
 
+[Read the mst-query v5 guides and API reference](https://conrabopto.github.io/mst-query/).
+
 The API follows [TanStack Query](https://tanstack.com/query) (React Query) where it fits mobx-state-tree.
 Upgrading from version 4? See the [migration notes](MIGRATION.md).
 

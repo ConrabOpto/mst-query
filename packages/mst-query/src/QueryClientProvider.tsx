@@ -19,6 +19,7 @@ type CreateContextOptions = {
     context?: React.Context<QueryClient<any> | undefined>;
 };
 
+/** Create a provider, store hooks and a hydration boundary bound to this client context. */
 export function createContext<T extends IAnyModelType>(
     queryClient: QueryClient<T>,
     options?: CreateContextOptions,

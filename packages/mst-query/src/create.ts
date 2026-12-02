@@ -5,19 +5,23 @@ import type { RetryOptions } from './QueryClient';
 
 type TypeOrFrozen<T> = T extends IAnyType ? T : ReturnType<typeof types.frozen>;
 
+/** @inline */
 type CreateBaseOptions<TData extends IAnyType> = {
     data?: TData;
 };
 
+/** @inline */
 type CreateOptions<TData extends IAnyType, TRequest extends IAnyType> = CreateBaseOptions<TData> & {
     request?: TRequest;
 };
 
+/** @inline */
 type CollectionDefinitionOptions<TRequest extends IAnyType> = {
     requestKey?: (request: SnapshotIn<TRequest>) => unknown;
     cacheTime?: number;
 };
 
+/** @inline */
 type CreateMutationOptions<TData extends IAnyType, TRequest extends IAnyType> = CreateOptions<
     TData,
     TRequest
@@ -37,6 +41,7 @@ export type MutationScope = {
     id: string;
 };
 
+/** @inline */
 type CreateQueryOptions<TData extends IAnyType, TRequest extends IAnyType> = CreateOptions<
     TData,
     TRequest
@@ -53,6 +58,7 @@ type CreateQueryOptions<TData extends IAnyType, TRequest extends IAnyType> = Cre
     ) => Promise<any>;
 };
 
+/** @inline */
 type CreateInfiniteQueryOptions<
     TData extends IAnyType,
     TRequest extends IAnyType,
@@ -191,6 +197,7 @@ function queryFlow(
     });
 }
 
+/** Define one query instance with a current request and result. */
 export function createQuery<TData extends IAnyType, TRequest extends IAnyType>(
     name: string,
     options: CreateQueryOptions<TData, TRequest>,
@@ -198,6 +205,7 @@ export function createQuery<TData extends IAnyType, TRequest extends IAnyType>(
     return createQueryEntry<TData, TRequest>(name, options);
 }
 
+/** Keep a query entry per request and optional scope. Matching observers share that entry. */
 export function createQueryMap<
     TData extends IAnyType = ReturnType<typeof types.frozen>,
     TRequest extends IAnyType = ReturnType<typeof types.frozen>,
@@ -214,6 +222,7 @@ export function createQueryMap<
     );
 }
 
+/** Define a paginated query. Use onQueryMore to merge each additional page. */
 export function createInfiniteQuery<
     TData extends IAnyType,
     TRequest extends IAnyType,
@@ -222,6 +231,7 @@ export function createInfiniteQuery<
     return createInfiniteQueryEntry<TData, TRequest, TPagination>(name, options);
 }
 
+/** Keep independent paginated results for each request and optional scope. */
 export function createInfiniteQueryMap<
     TData extends IAnyType = ReturnType<typeof types.frozen>,
     TRequest extends IAnyType = ReturnType<typeof types.frozen>,
@@ -337,6 +347,7 @@ function createInfiniteQueryEntry<
         });
 }
 
+/** Define an operation that writes to the server and merges the response into the tree. */
 export function createMutation<TData extends IAnyType, TRequest extends IAnyType>(
     name: string,
     options: CreateMutationOptions<TData, TRequest> = {},

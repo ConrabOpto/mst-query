@@ -58,6 +58,7 @@ type ChangedOptions<T> = {
     : {});
 type PlaceholderData<T> = T | SnapshotIn<T> | Record<string, unknown> | readonly unknown[];
 
+/** @inline */
 type QueryOptions<T extends QuerySource> = {
     request?: SnapshotIn<Entry<T>['variables']['request']>;
     /** Separate independent consumers of an otherwise identical request. */
@@ -279,15 +280,18 @@ function useEntry<T extends QuerySource>(
     };
 }
 
+/** Observe the selected query and fetch according to its freshness and enabled state. */
 export function useQuery<T extends QuerySource>(source: T, options: QueryOptions<T> = {}) {
     return useEntry(source, options, false);
 }
 
+/** @inline */
 type InfiniteQueryOptions<T extends QuerySource> = QueryOptions<T> & {
     /** Initializes maps once; singleton queries also react to pagination changes. */
     pagination?: Entry<T> extends { variables: { pagination: infer P } } ? SnapshotIn<P> : never;
 };
 
+/** Observe a paginated query and get a queryMore function for loading another page. */
 export function useInfiniteQuery<T extends QuerySource>(
     source: T,
     options: InfiniteQueryOptions<T> = {},
@@ -332,8 +336,10 @@ type SuspenseOmittedOptions =
     | 'cacheTime'
     | 'throwOnError';
 
+/** @inline */
 type SuspenseQueryOptions<T extends SuspenseSource> = Omit<QueryOptions<T>, SuspenseOmittedOptions>;
 
+/** @inline */
 type SuspenseInfiniteQueryOptions<T extends SuspenseInfiniteSource> = Omit<
     InfiniteQueryOptions<T>,
     SuspenseOmittedOptions
@@ -344,6 +350,7 @@ type WithSuspenseData<TResult, T extends QuerySource> = TResult & {
     query: Entry<T>;
 };
 
+/** Read query data, suspending while the first result is pending. */
 export function useSuspenseQuery<T extends SuspenseSource>(
     source: T,
     options: SuspenseQueryOptions<T> = {},
@@ -354,6 +361,7 @@ export function useSuspenseQuery<T extends SuspenseSource>(
     >;
 }
 
+/** Suspend for the first page, then load additional pages through queryMore. */
 export function useSuspenseInfiniteQuery<T extends SuspenseInfiniteSource>(
     source: T,
     options: SuspenseInfiniteQueryOptions<T> = {},
@@ -480,12 +488,14 @@ function untilData(query: any, fetch: Promise<unknown>) {
 
 const noop = () => {};
 
+/** @inline */
 type MutationOptions<T extends Instance<MutationReturnType>> = {
     onMutate?: (data: T['data'], self: T) => void;
     meta?: { [key: string]: any };
     scope?: MutationScope;
 } & RetryOptions;
 
+/** Get the function that runs a mutation and the status of its current calls. */
 export function useMutation<T extends Instance<MutationReturnType>>(
     mutation: T,
     options: MutationOptions<T> = {},
@@ -553,6 +563,7 @@ function useRefQuery<T extends QueryReturnType>(query: T, queryClient: QueryClie
     return q.current;
 }
 
+/** @inline */
 type UseVolatileQueryOptions<T extends Instance<QueryReturnType>> = QueryOptions<T> & {
     endpoint?: (args: any) => Promise<any>;
 };

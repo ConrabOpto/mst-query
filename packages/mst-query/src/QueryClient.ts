@@ -79,6 +79,7 @@ export type EndpointType = (options: {
     query: any;
 }) => Promise<any>;
 
+/** @inline */
 type QueryClientConfig<T extends IAnyModelType> = {
     env?: any;
     /** Minimum delay between automatic GC batches, in milliseconds. Infinity disables GC. */
