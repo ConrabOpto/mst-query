@@ -19,6 +19,7 @@
     },
     "scripts": {
         "build": "tsdown",
+        "prepack": "npm run build",
         "typecheck": "tsc --noEmit",
         "watch": "vitest",
         "test": "vitest run",

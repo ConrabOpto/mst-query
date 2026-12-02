@@ -10,6 +10,7 @@ import {
 } from 'mobx';
 import {
     addDisposer,
+    clone,
     getEnv,
     getIdentifier,
     getRoot,
@@ -79,11 +80,29 @@ export class PaginationSourceError extends Error {
     }
 }
 
-export type PrefetchedResponse = {
+type QueryIdentity = {
+    request: any;
+    pagination: any;
+    meta: any;
+    endpoint: any;
+};
+
+type TrackedResponse = {
     status: 'pending' | 'success' | 'error';
     promise: Promise<any>;
+    identity: QueryIdentity;
+    needsMetadata?: boolean;
+    data?: any;
     result?: any;
     cachedAt?: number;
+};
+
+type MapExecution = {
+    page: boolean;
+    pageKey: string;
+    endpoint?: EndpointType;
+    meta: any;
+    promise: Promise<{ result: QueryResult; response?: TrackedResponse }>;
 };
 
 export class QueryObserver {
@@ -148,6 +167,8 @@ export class QueryObserver {
         this.handler.extendCacheTime(options.cacheTime);
 
         if (this.isQuery) {
+            // Fresh hydrated queries may skip fetching, but imperative refetches still need hook metadata.
+            this.handler.registerMetadata(options);
             options.isMounted = this.isMounted;
 
             if (!previousOptions.enabled && options.enabled) {
@@ -455,7 +476,9 @@ export class MstQueryHandler {
 
     // Settles after the latest query run has applied its result
     promise?: Promise<void>;
-    prefetchedResponse?: PrefetchedResponse;
+    response?: TrackedResponse;
+    dehydrateEnabled = false;
+    private runIdentity?: QueryIdentity;
 
     isDisposed = false;
     /** @internal */
@@ -465,7 +488,7 @@ export class MstQueryHandler {
     private collectionScope?: string;
     private cacheTime?: number;
     private evictionTimer?: ReturnType<typeof setTimeout>;
-    private executions = new Map<string, Promise<any>>();
+    private executions = new Set<MapExecution>();
     private controllers = new Set<AbortController>();
     private placeholderRetainers = 0;
 
@@ -497,7 +520,7 @@ export class MstQueryHandler {
             setData: action,
             run: action,
             query: action,
-            prefetch: action,
+            fetch: action,
             adopt: action,
             mutate: action,
             startMutation: actionBound,
@@ -642,7 +665,18 @@ export class MstQueryHandler {
 
     /** Execute and apply a response once, even when several callers await it. */
     executeQuery(method: 'query' | 'refetch' | 'queryMore', options: any = {}): Promise<any> {
-        options = { ...options };
+        return this.executeMapQuery(method, options).then(({ result }) => ({
+            ...result,
+            query: this.model,
+        }));
+    }
+
+    private executeMapQuery(
+        method: 'query' | 'refetch' | 'queryMore',
+        options: any,
+        stream?: Promise<any>,
+    ): MapExecution['promise'] {
+        options = { ...options, meta: options.meta ?? this.options.meta };
         if (
             this.collection &&
             options.request !== undefined &&
@@ -661,46 +695,37 @@ export class MstQueryHandler {
         const pageKey = hashRequest({
             pagination: paginationType ? normalizeRequest(paginationType, pagination) : null,
         });
-        const key = `${method === 'queryMore' ? 'page' : 'query'}:${pageKey}`;
-        const existing = this.executions.get(key);
-        if (existing) return existing;
+        const page = method === 'queryMore';
+        const endpoint = this.options.endpoint ?? this.queryClient.config.queryOptions?.endpoint;
+        const meta = snapshotIdentity(options.meta ?? {});
+        const existing = [...this.executions].find(
+            (run) =>
+                run.page === page &&
+                run.pageKey === pageKey &&
+                run.endpoint === endpoint &&
+                equal(run.meta, meta),
+        );
+        if (existing) return existing.promise;
         const version = this.requestVersion;
-        const empty = () => ({ data: null, error: null, result: null, query: this.model });
-        const start = () => {
+        const start = async () => {
             if (this.isDisposed || version !== this.requestVersion)
-                return Promise.resolve(empty());
-            const response = this[method](options);
+                return { result: { data: null, error: null, result: null } };
+            const pending = stream ? this.adoptResponse(stream, options) : this[method](options);
+            const response = this.response;
             const controller = this.abortController;
             if (controller) this.controllers.add(controller);
-            return response
-                .then((next) =>
-                    this.isDisposed
-                        ? empty()
-                        : this.model.__MstQueryHandlerAction(() => ({
-                              ...next(),
-                              query: this.model,
-                          })),
-                )
-                .finally(() => {
-                    if (controller) this.controllers.delete(controller);
-                });
+            try {
+                return { result: await this.applyResponse(pending), response };
+            } finally {
+                if (controller) this.controllers.delete(controller);
+            }
         };
-        let execution: Promise<any>;
-        try {
-            const pending = [...this.executions].filter(
-                ([key]) => method !== 'queryMore' || key.startsWith('query:'),
-            );
-            const preceding = pending.length
-                ? Promise.allSettled(pending.map(([, promise]) => promise))
-                : undefined;
-            execution = preceding ? preceding.then(start, start) : start();
-        } catch (error) {
-            this.isQueryLoading = false;
-            this.scheduleEviction();
-            return Promise.reject(error);
-        }
-        const tracked = execution.finally(() => {
-            if (this.executions.get(key) === tracked) this.executions.delete(key);
+        const pending = [...this.executions].filter((run) => !page || !run.page);
+        const execution = pending.length
+            ? Promise.allSettled(pending.map((run) => run.promise)).then(start)
+            : start();
+        const promise = execution.finally(() => {
+            this.executions.delete(tracked);
             if (this.refetchAfterInvalidation && !this.executions.size && !this.isDisposed) {
                 this.refetchAfterInvalidation = false;
                 const observer = this.queryObservers.find(
@@ -711,8 +736,9 @@ export class MstQueryHandler {
             }
             this.scheduleEviction();
         });
-        this.executions.set(key, tracked);
-        return tracked;
+        const tracked: MapExecution = { page, pageKey, endpoint, meta, promise };
+        this.executions.add(tracked);
+        return tracked.promise;
     }
 
     run = (options: any = {}, fetch?: (options: any) => Promise<any>) => {
@@ -731,7 +757,10 @@ export class MstQueryHandler {
             this.abortController?.abort();
         }
         this.setVariables({ request: options.request, pagination: options.pagination });
-        this.options.meta = options.meta;
+        // Streamed hydration adopts a response without supplying client-only metadata.
+        if (options.meta !== undefined) {
+            this.options.meta = options.meta;
+        }
 
         const abortController = new AbortController();
         this.abortController = abortController;
@@ -747,11 +776,12 @@ export class MstQueryHandler {
             ...options,
             request: this.model.variables.request,
             pagination: this.model.variables.pagination,
-            meta: options.meta ?? {},
+            meta: this.options.meta ?? {},
             signal: this.abortController.signal,
             setData: this.model.setData,
             query: this.model,
         };
+        if (!this.model.isMutation) this.runIdentity = this.getIdentity();
 
         // Adopted responses, e.g. streamed from the server, can't be requested again.
         const { retry, retryDelay } = fetch
@@ -863,33 +893,102 @@ export class MstQueryHandler {
         return this.handleResponse(this.run(options), options);
     };
 
-    // Keeps the raw endpoint response so it can be dehydrated
-    prefetch = (options: any = {}) => {
-        const promise = this.run(options);
-        const response: PrefetchedResponse = { status: 'pending', promise };
-        this.prefetchedResponse = response;
-        promise.then(
-            (result) => {
-                response.status = 'success';
-                response.result = result;
-                response.cachedAt = Date.now();
-            },
-            () => {
-                response.status = 'error';
-            },
+    private getIdentity(): QueryIdentity {
+        return {
+            request: snapshotIdentity(this.model.variables.request),
+            pagination: snapshotIdentity(this.model.variables.pagination),
+            meta: snapshotIdentity(this.options.meta ?? {}),
+            endpoint: this.options.endpoint ?? this.queryClient.config.queryOptions?.endpoint,
+        };
+    }
+
+    private matchesVariablesAndEndpoint(options: any) {
+        const identity = this.response?.identity;
+        return (
+            !!identity &&
+            isVariableEqual(this.model.variables.request, options.request) &&
+            isVariableEqual(this.model.variables.pagination, options.pagination) &&
+            equal(identity.request, snapshotIdentity(this.model.variables.request)) &&
+            equal(identity.pagination, snapshotIdentity(this.model.variables.pagination)) &&
+            identity.endpoint ===
+                (this.options.endpoint ?? this.queryClient.config.queryOptions?.endpoint)
         );
-        return this.applyResponse(this.handleResponse(promise, options));
+    }
+
+    registerMetadata(options: any) {
+        if (options.meta === undefined) return;
+
+        // SSR matches a query by path/type and variables, but deliberately omits metadata.
+        // Its first matching client use supplies that missing identity exactly once.
+        if (this.response?.needsMetadata && this.matchesVariablesAndEndpoint(options)) {
+            this.response.identity.meta = snapshotIdentity(options.meta);
+            this.response.needsMetadata = false;
+        }
+        this.options.meta = options.meta;
+    }
+
+    private matchesResponse(options: any) {
+        return (
+            this.matchesVariablesAndEndpoint(options) &&
+            equal(
+                this.response!.identity.meta,
+                snapshotIdentity(options.meta ?? this.options.meta ?? {}),
+            )
+        );
+    }
+
+    fetch = async (options: any = {}) => {
+        if (this.isDisposed) {
+            throw new DisposedError();
+        }
+        this.registerMetadata(options);
+        this.dehydrateEnabled = true;
+        if (this.matchesResponse(options) && !this.abortController?.signal.aborted) {
+            const response = this.response!;
+            if (response.status === 'pending') {
+                await response.promise;
+                return response.data;
+            }
+            if (response.status === 'success' && !this.isStale(options)) {
+                return this.model.data;
+            }
+        }
+
+        if (this.isQueryMap) {
+            const { response } = await this.executeMapQuery('query', options);
+            if (!response) throw new DisposedError();
+            await response.promise;
+            return response.data;
+        }
+
+        const applied = this.applyResponse(this.query(options));
+        const response = this.response!;
+        await applied;
+        await response.promise;
+        return response.data;
     };
 
     // Treats an externally started request, such as a streamed server response, as a query run
     adopt = (promise: PromiseLike<any>, options: any = {}) => {
         // React's deserialized promises are thenables whose then() doesn't return a promise
-        const response = Promise.resolve(promise);
-        return this.applyResponse(this.handleResponse(this.run(options, () => response), options));
+        const stream = Promise.resolve(promise);
+        const applied = this.isQueryMap
+            ? this.executeMapQuery('query', options, stream)
+            : this.applyResponse(this.adoptResponse(stream, options));
+        // Stream failures are exposed through query state and the tracked response promise.
+        return applied.catch(() => {});
     };
 
+    private adoptResponse(stream: Promise<any>, options: any) {
+        const handled = this.handleResponse(this.run(options, () => stream), options);
+        this.response!.needsMetadata = this.options.meta === undefined;
+        return handled;
+    }
+
     private applyResponse(response: Promise<() => QueryResult>) {
-        return response.then((next) => this.model.__MstQueryHandlerAction(next));
+        return response.then((next) =>
+            this.isDisposed ? next() : this.model.__MstQueryHandlerAction(next),
+        );
     }
 
     // `run` must be called before this, since it assigns the abort controller of the current run
@@ -898,20 +997,57 @@ export class MstQueryHandler {
         const requestVersion = this.requestVersion;
         const invalidationVersion = this.invalidationVersion;
         let settle: (() => void) | undefined;
+        let response: TrackedResponse | undefined;
+        let resolveResponse: ((result: any) => void) | undefined;
+        let rejectResponse: ((error: any) => void) | undefined;
         if (!this.model.isMutation && !options.isQueryMore) {
             this.promise = new Promise<void>((resolve) => (settle = resolve));
+            response = {
+                status: 'pending',
+                identity: this.runIdentity!,
+                promise: new Promise((resolve, reject) => {
+                    resolveResponse = resolve;
+                    rejectResponse = reject;
+                }),
+            };
+            // Hooks use the error state; imperative callers and hydration use this promise.
+            response.promise.catch(() => {});
+            this.response = response;
+        } else if (options.isQueryMore) {
+            // A page changes the aggregate result; it is not a reusable full-query response.
+            this.response = undefined;
         }
-        const settleAfter = (next: () => QueryResult) => () => {
+        const settleAfter = (next: () => QueryResult, failed: boolean, value: any) => () => {
             try {
-                return next();
+                const result = next();
+                if (response) {
+                    if (failed || abortController?.signal.aborted || this.isDisposed) {
+                        response.status = 'error';
+                        rejectResponse!(failed ? value : new DisposedError());
+                    } else {
+                        response.status = 'success';
+                        response.result = value;
+                        response.data = result.data;
+                        response.cachedAt = this.cachedAt?.getTime() ?? Date.now();
+                        resolveResponse!(value);
+                    }
+                }
+                return result;
+            } catch (error) {
+                if (response) {
+                    response.status = 'error';
+                    rejectResponse!(error);
+                    this.onError(error, responseOptions)();
+                }
+                throw error;
             } finally {
                 settle?.();
             }
         };
         const responseOptions = { ...options, abortController, requestVersion, invalidationVersion };
         return promise.then(
-            (result) => settleAfter(this.onSuccess(result, responseOptions)),
-            (err) => settleAfter(this.onError(err, responseOptions)),
+            (result) => settleAfter(this.onSuccess(result, responseOptions), false, result),
+            (err) => settleAfter(this.onError(err, responseOptions), true, err),
         );
     }
 
@@ -1184,6 +1320,7 @@ export class MstQueryHandler {
         this.isQueryLoading = false;
         this.pendingQueryMoreCount = 0;
         this.isFetchingMore = false;
+        this.response = undefined;
 
         if (!this.isDisposed && this.previousVariables) {
             this.revertVariables();
@@ -1269,13 +1406,25 @@ export class MstQueryHandler {
         if (enabled || (request !== undefined && request !== EmptyRequest)) {
             this.setVariables({ request, pagination });
         }
-        this.options.meta = options.meta;
+        if (options.meta !== undefined) {
+            this.options.meta = options.meta;
+        }
 
         this.isQueryLoading = false;
 
         this.setData(data, options);
         this.cachedAt = new Date(options.initialDataUpdatedAt ?? Date.now());
         this.error = null;
+        this.markedAsStale = false;
+        this.response = {
+            status: 'success',
+            identity: this.getIdentity(),
+            needsMetadata: this.options.meta === undefined,
+            promise: Promise.resolve(data),
+            result: data,
+            data: this.model.data,
+            cachedAt: this.cachedAt.getTime(),
+        };
     };
 
     isStale(options: any) {
@@ -1317,10 +1466,45 @@ function sleep(ms: number, signal: AbortSignal) {
     });
 }
 
+// Freeze the identity of plain metadata (including GraphQL documents) without
+// serializing functions, circular structures, or client-only metadata into SSR state.
+const functionIdentities = new WeakMap<Function, symbol>();
+function snapshotIdentity(value: any, seen = new Map<any, any>()): any {
+    // @wry/equality compares function source text, which can conflate different closures.
+    if (typeof value === 'function') {
+        if (!functionIdentities.has(value)) functionIdentities.set(value, Symbol());
+        return functionIdentities.get(value);
+    }
+    if (isStateTreeNode(value)) return getSnapshot(value);
+    if (!value || typeof value !== 'object') return value;
+    if (value instanceof Date) return new Date(value);
+    if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype) return value;
+    if (seen.has(value)) return seen.get(value);
+    const copy: any = Array.isArray(value) ? [] : {};
+    seen.set(value, copy);
+    for (const key of Object.keys(value)) copy[key] = snapshotIdentity(value[key], seen);
+    return copy;
+}
+
 function isDataStale(cachedAt?: number, staleTime: number = 0) {
     const now = Date.now();
     const cachedTime = cachedAt ?? now;
     return now - cachedTime >= staleTime;
+}
+
+function cloneVariableNodes(value: any, seen = new WeakMap<object, any>()): any {
+    if (isStateTreeNode(value)) return clone(value);
+    if (!value || typeof value !== 'object') return value;
+
+    const prototype = Object.getPrototypeOf(value);
+    const isArray = Array.isArray(value);
+    if (!isArray && prototype !== Object.prototype && prototype !== null) return value;
+    if (seen.has(value)) return seen.get(value);
+
+    const copy = isArray ? value.slice() : { __proto__: prototype, ...value };
+    seen.set(value, copy);
+    for (const key of Object.keys(copy)) copy[key] = cloneVariableNodes(copy[key], seen);
+    return copy;
 }
 
 // Undefined variables and hook sentinels mean "keep the current one", see setVariables.
@@ -1335,9 +1519,11 @@ export function isVariableEqual(currentVariable: any, nextVariable: any) {
     }
 
     if (isStateTreeNode(currentVariable)) {
+        // Creating a comparison tree must not attach the caller's nested MST nodes.
+        // Clone those nodes so the actual request can still take ownership of them.
         const nextSnapshot = isStateTreeNode(nextVariable)
             ? getSnapshot(nextVariable)
-            : getSnapshot(getType(currentVariable).create(nextVariable));
+            : getSnapshot(getType(currentVariable).create(cloneVariableNodes(nextVariable)));
         return equal(nextSnapshot, getSnapshot(currentVariable));
     }
 
