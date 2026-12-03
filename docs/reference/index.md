@@ -29,3 +29,11 @@ Define mutations with [createMutation](./api/functions/createMutation) and invok
 ## Suspense, hydration, and error boundaries
 
 Use [useSuspenseQuery](./api/functions/useSuspenseQuery) or [useSuspenseInfiniteQuery](./api/functions/useSuspenseInfiniteQuery) with React Suspense, [HydrationBoundary](./api/variables/HydrationBoundary) to apply server-dehydrated state, and [QueryErrorResetBoundary](./api/functions/QueryErrorResetBoundary) or [useQueryErrorResetBoundary](./api/functions/useQueryErrorResetBoundary) to coordinate error recovery.
+
+## AI agents
+
+Machine-readable Markdown exports are published alongside the site for coding agents and LLM tools:
+
+- [llms.txt](/llms.txt){target="_blank"}: Structured index of all guides, migration notes, and API exports.
+- [llms-full.txt](/llms-full.txt){target="_blank"}: Full documentation and generated API reference in a single Markdown file.
+- **Per-page Markdown**: Replace `.html` with `.md` on any page URL (or append `index.md` for directory URLs) to fetch its raw Markdown source.

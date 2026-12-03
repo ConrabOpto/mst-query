@@ -22,3 +22,72 @@
 .vp-doc table { max-width: 100% }
 
 .api-symbol .vp-doc div[class*='language-'] pre { max-height: 26rem; overflow: auto }
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.page-actions--toolbar {
+  display: none;
+  margin-left: auto;
+  padding-right: 20px;
+}
+
+.page-actions--mobile {
+  margin-bottom: 1.5rem;
+}
+
+.page-actions--aside {
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  padding-left: 16px;
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+@media (min-width: 768px) {
+  .page-actions--toolbar {
+    display: flex;
+    padding-right: 32px;
+  }
+
+  .page-actions--mobile {
+    display: none;
+  }
+}
+
+@media (min-width: 960px) {
+  .page-actions--toolbar {
+    padding-right: 36px;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1279px) {
+  .VPLocalNav.empty {
+    display: block;
+  }
+}
+
+.page-action {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--vp-c-text-2);
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.page-action:hover {
+  color: var(--vp-c-brand-1);
+  border-color: var(--vp-c-brand-1);
+}

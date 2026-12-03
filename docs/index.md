@@ -21,6 +21,7 @@ Start with the [quick start](/guide/first-query) to set up a store, fetch an iss
 | [Freshness and errors](/guide/freshness) | Status flags, `staleTime`, refetching, retries, and Suspense error boundaries |
 | [Mutations](/guide/mutations) | Writing changes, invalidating lists, and optimistic updates |
 | [Pagination](/guide/pagination) | Page-by-page queries and infinite lists |
+| [Imperative API](/guide/imperative) | Calling `query` and `mutate` on MST stores, `client.query`, and `getQueries` |
 | [Server rendering](/guide/server-rendering) | Server prefetching, streaming with Suspense, and hydration |
 
 If you are coming from TanStack Query, see [Coming from React Query](/guide/react-query). For full TypeScript signatures, browse the [API reference](/reference/).

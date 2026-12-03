@@ -36,7 +36,7 @@ for first-load spinners, and switch to `isFetching` where you show background ac
 for a request to finish, for example `when(() => !query.isFetching)`. New fields are `status`,
 `fetchStatus`, `isPending`, `isPaused`, `isSuccess`, `isError`, `failureCount` and `failureReason` on
 queries, and `status`, `isIdle`, `isPaused`, `isSuccess`, `isError`, `failureCount` and `failureReason` on
-mutations. See [Status](README.md#status).
+mutations. See [Status flags](https://conrabopto.github.io/mst-query/guide/freshness#status-flags).
 
 ### Queries retry failed requests
 
@@ -49,7 +49,7 @@ therefore show up about 7 seconds later than in 4.x. To keep the 4.x behavior:
 const queryClient = new QueryClient({ RootStore, queryOptions: { retry: false } });
 ```
 
-Tests that assert on query errors usually want `retry: false` too. See [Retries](README.md#retries).
+Tests that assert on query errors usually want `retry: false` too. See [Retries and error handling](https://conrabopto.github.io/mst-query/guide/freshness#retries-and-error-handling).
 
 ### Failed fetches keep their data
 
@@ -91,7 +91,7 @@ should check `query.error` instead.
 `useSuspenseQuery` now only throws errors when there is no data. After a failed background refetch
 it keeps rendering the data and returns the `error`.
 
-See [Errors](README.md#errors) for `throwOnError`, `QueryErrorResetBoundary` and retrying.
+See [Freshness and errors](https://conrabopto.github.io/mst-query/guide/freshness#retries-and-error-handling) for `throwOnError`, `QueryErrorResetBoundary` and retrying.
 
 ### One query hook per singleton query
 
@@ -109,7 +109,7 @@ This also applies when the requests match, `request` is omitted, or a hook is di
   `observer` components,
 - give each component its own query instance, or
 - switch the query to `createQueryMap` / `createInfiniteQueryMap`, where any number of hooks can
-  share or select entries. See [Query maps](README.md#query-maps).
+  share or select entries. See [Query maps](https://conrabopto.github.io/mst-query/guide/sharing#query-maps).
 
 ### Queries refetch when the window regains focus
 
@@ -135,7 +135,7 @@ const queryClient = new QueryClient({ RootStore, gcInterval: 60_000 });
 
 `gcInterval: 0` collects on the next turn, and `Infinity` disables collection; there is no manual
 API anymore. Keep state that should be retained in declared MST properties under the root store,
-see [Garbage collection](README.md#garbage-collection).
+see [Model lifetime and garbage collection](https://conrabopto.github.io/mst-query/guide/models#model-lifetime-and-garbage-collection).
 
 ### Smaller behavior changes
 
@@ -160,15 +160,15 @@ see [Garbage collection](README.md#garbage-collection).
 - **Query maps**: `createQueryMap` and `createInfiniteQueryMap` keep one entry per request, so
   any number of hooks can share or select entries. Includes `scope`, `requestKey` and entry
   retention through `cacheTime`. Singleton queries and their snapshots are unchanged. See
-  [Query maps](README.md#query-maps).
+  [Query maps](https://conrabopto.github.io/mst-query/guide/sharing#query-maps).
 - **`useInfiniteQuery`** returns a `queryMore` function.
 - **`queryClient.isMutating`** is true while any mutation of the client is running. See
-  [Global mutation indicator](README.md#global-mutation-indicator).
+  [Running mutations in React](https://conrabopto.github.io/mst-query/guide/mutations#running-mutations-in-react).
 - **`refetchOnWindowFocus`**, see above.
 - **Retries**: `retry` and `retryDelay` on hooks, `mutate` and the client (`queryOptions` and
   `mutationOptions`), with `failureCount` and `failureReason`.
 - **Errors**: `throwOnError`, `isLoadingError`, `isRefetchError`, `QueryErrorResetBoundary` and
-  `useQueryErrorResetBoundary`. See [Errors](README.md#errors).
+  `useQueryErrorResetBoundary`. See [Freshness and errors](https://conrabopto.github.io/mst-query/guide/freshness#retries-and-error-handling).
 - **Suspense**: `useSuspenseInfiniteQuery` is new. `useSuspenseQuery` and
   `useSuspenseInfiniteQuery` accept query maps and map entries, stop suspending as soon as
   data is set (for example by an endpoint streaming with `setData`), and keeps query map entries

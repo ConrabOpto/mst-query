@@ -17,6 +17,24 @@ mst-query 5 requires React and React DOM 19, MobX 7, and mobx-state-tree 9. See 
 
 Failed refetches for the same request now retain the last successful data instead of clearing it. Use `isLoadingError` when the query failed with no data to render, and `isRefetchError` when a background refresh failed while previous data is still available. With Suspense, a failed background refresh keeps rendering the existing data.
 
+```tsx
+// v4: rethrew on every failure, including background refetches
+const { data, error, isLoading } = useQuery(issues.detail, { request: { id } });
+if (error) throw error;
+
+// v5: keep showing previous data on failed refetches, or use throwOnError
+const { data, error, isLoading, isLoadingError } = useQuery(issues.detail, {
+    request: { id },
+});
+if (isLoadingError) throw error;
+
+// Or let the hook throw only when there is no data:
+const { data, error } = useQuery(issues.detail, {
+    request: { id },
+    throwOnError: (_error, query) => query.data == null,
+});
+```
+
 ## Singleton query hooks
 
 Mounting a second `useQuery` or `useInfiniteQuery` hook on the same singleton now throws, even if one of the hooks is disabled. Keep a single fetching hook and let other `observer` components read from the query model directly, give each consumer its own query instance, or switch the definition to a [query map](/guide/sharing#query-maps).
@@ -51,3 +69,10 @@ const client = new QueryClient({
 ## Automatic garbage collection
 
 `rootStore.runGc()` has been removed. Unused models are now collected automatically after root store changes, at most once per `gcInterval` (five minutes by default in the browser). Pass `gcInterval: Infinity` to disable automatic collection, or `0` to collect on the next turn. Models that need to stay alive after their query goes away should remain referenced somewhere under the root store.
+
+```ts
+const client = new QueryClient({
+    RootStore,
+    gcInterval: 60_000,
+});
+```
