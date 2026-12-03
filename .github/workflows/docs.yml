@@ -1,0 +1,74 @@
+name: Documentation
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &inputs
+      - 'docs/**'
+      - 'packages/mst-query/src/**'
+      - 'packages/mst-query/package*.json'
+      - 'packages/mst-query/tsconfig*.json'
+      - '.github/workflows/docs.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            packages/mst-query/package-lock.json
+            docs/package-lock.json
+      - run: npm ci --prefix packages/mst-query
+      - run: npm ci --prefix docs
+      - run: npm run build --prefix docs
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: docs-site
+          path: docs/.vitepress/dist
+          include-hidden-files: true
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+    concurrency:
+      group: publish-docs
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: published
+      - uses: actions/download-artifact@v4
+        with:
+          name: docs-site
+          path: site
+      - name: Publish the static files
+        working-directory: published
+        run: |
+          rsync -a --delete --exclude='.git' ../site/ ./
+          git add --all
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Build documentation from ${GITHUB_SHA}"
+            git push origin HEAD:gh-pages
+          fi
+      # GITHUB_TOKEN pushes do not start a branch-based Pages build on their own.
+      - name: Rebuild GitHub Pages from gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${GITHUB_REPOSITORY}/pages/builds"

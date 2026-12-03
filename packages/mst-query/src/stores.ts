@@ -13,6 +13,7 @@ import type { QueryClient } from './QueryClient';
 
 type MstQueryAction = 'get' | 'put' | 'delete';
 
+/** Store instances of one identified model type so query results can reference the same records. */
 export const createModelStore = <T extends IAnyModelType>(name: string, type: T) => {
     const modelStore = types
         .model(name, {
@@ -47,6 +48,7 @@ export const createModelStore = <T extends IAnyModelType>(name: string, type: T)
     return modelStore;
 };
 
+/** Register model stores and give queries a common root for resolving references. */
 export const createRootStore = <T extends ModelPropertiesDeclaration>(props: T) => {
     return types.model('RootStore', props).extend((self) => {
         const queryClient: QueryClient<any> = getEnv(self).queryClient;
