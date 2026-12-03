@@ -1,6 +1,10 @@
 # Mutations
 
-A mutation sends a change to the server. Give it a request model for the edit and a data model for the response. Here the server returns the saved issue, including its identifier.
+Mutations send writes to the server and merge normalized responses back into the MobX-State-Tree store.
+
+## Defining a mutation
+
+Provide a `request` model for the input, a `data` type for the response, and an `endpoint` function. When the response returns an identified model such as `Issue`, mst-query merges it into the matching model store:
 
 ```ts
 import { types } from 'mobx-state-tree';
@@ -22,9 +26,9 @@ const RenameIssue = createMutation('RenameIssue', {
 });
 ```
 
-## Save from a component
+## Running mutations in React
 
-Add `rename: types.optional(RenameIssue, {})` to the issue store. Inside an observer component, call the hook and use the returned function from an event handler.
+Attach the mutation to a store (for example, `rename: types.optional(RenameIssue, {})`) and invoke it through `useMutation` inside an `observer` component:
 
 ```tsx
 const [rename, { isPending, error }] = useMutation(issues.rename);
@@ -36,11 +40,11 @@ return <>
 </>;
 ```
 
-The response updates the identified issue in the store. A detail view and a list row that read its title can update immediately. `isPending` covers overlapping calls to this mutation. Read `client.isMutating` in an observer for a saving indicator across the client.
+When the mutation resolves, the updated `Issue` is merged into the store, so any detail view or list row observing `issue.title` updates automatically. `isPending` remains `true` until all overlapping calls on that mutation settle. For a global indicator across all mutations on the client, observe `client.isMutating`.
 
-## Refresh list membership
+## Updating lists after a mutation
 
-An issue changing from open to closed can leave an “open issues” list with the wrong members. After the save succeeds, either edit the list in an MST action or invalidate the query that owns it.
+Field edits propagate automatically through references, but a write that changes list membership (such as closing an issue that appears in an "open issues" list) needs either a direct MST action updating the list or query invalidation:
 
 ```ts
 const { error } = await issues.close.mutate({ request: { id } });
@@ -48,8 +52,8 @@ if (error) throw error;
 issues.lists.invalidate({ request: { state: 'open' } });
 ```
 
-Here `lists` is a query map keyed by filter. Invalidation marks that entry stale. It also refetches if an enabled hook is observing it.
+Here `lists` is a query map keyed by filter. Calling `invalidate` marks that entry stale and triggers a refetch if an enabled hook is observing it.
 
-## Show an edit before the server replies
+## Optimistic updates
 
-Pass an `optimisticUpdate` callback to a mutation to apply an MST change immediately. The default revert mode undoes its recorded changes before applying the response. Choose `revert-on-error` when the local changes should survive success, or `revert-none` when your app owns reconciliation. The server response remains the place to reconcile a provisional ID or title. [Mutation options](/reference/api/functions/createMutation)
+Pass an `optimisticUpdate` callback to apply MST changes immediately before the server responds. By default, mst-query reverts those recorded patches before applying the server response. Pass `revert-on-error` to keep optimistic changes on success and only roll back on failure, or `revert-none` to manage reconciliation manually. See [`createMutation`](/reference/api/functions/createMutation) for the full option types.

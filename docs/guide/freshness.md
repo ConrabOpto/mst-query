@@ -1,19 +1,19 @@
 # Freshness and errors
 
-A screen can have a perfectly usable issue on it while the app checks for a newer title. Treat “do I have data?” and “is a request running?” as separate questions.
+A query tracks whether it has data separately from whether a request is currently running, so components can keep rendering existing data during a background refetch or after a refresh fails.
 
-## Show the right loading state
+## Status flags
 
-| Situation | What to read | What to show |
+| State | Flags | Typical UI |
 | --- | --- | --- |
-| First fetch is running | `isLoading` | A loading state in place of the issue |
-| Data is present and a refresh is running | `data` and `isFetching` | The issue, plus a small refresh indicator if useful |
-| First fetch failed | `isLoadingError` | An error and a way to retry |
-| Refresh failed after an earlier success | `isRefetchError` | The previous result alongside the error |
+| Initial fetch in flight | `isLoading` | Initial loading placeholder |
+| Background refresh with existing data | `data` and `isFetching` | Existing data with an optional refresh indicator |
+| Initial fetch failed | `isLoadingError` | Error state with a retry action |
+| Background refresh failed | `isRefetchError` | Existing data alongside an error notice |
 
-A disabled query can be pending without fetching. Use `isPending` when you mean the query has neither data nor an error.
+`isPending` means the query has neither data nor an error yet, which includes disabled queries that are not currently fetching.
 
-## Decide when to fetch again
+## Stale time and refetching
 
 ```tsx
 const result = useQuery(issues.detail, {
@@ -23,12 +23,14 @@ const result = useQuery(issues.detail, {
 });
 ```
 
-For one minute, the result is fresh. Crossing that boundary alone doesn’t send a request. A later mount or return to a visible tab can refresh stale data. The default `staleTime` is zero. Call `refetch()` to refresh on demand. Call `invalidate()` when an event tells you the result is out of date.
+`staleTime` defaults to `0`, meaning data is immediately stale. Data becoming stale does not trigger a fetch on its own; it determines whether a subsequent mount or window focus triggers a refetch. To refresh explicitly, call `refetch()`, or call `invalidate()` when an event makes cached data outdated and you want active observers to refetch.
 
-For regular queries, `refetchInterval` polls while the hook is enabled. Choose it when updates need to arrive while the user stays on the page.
+For regular queries that need periodic updates while mounted and enabled, pass `refetchInterval`.
 
-## Handle failures
+## Retries and error handling
 
-By default, browser queries retry three times with increasing delays. Server queries and mutations default to zero retries. Set `retry: false` for a request that won’t succeed on another attempt. The endpoint must throw or reject for an HTTP error to count as a failed attempt.
+Browser queries retry failed requests three times with increasing delays by default, while server queries and mutations do not retry. Set `retry: false` for requests that shouldn't be retried (such as validation errors or 404s). Endpoints must throw or reject (for example, when `fetch` returns a non-OK status) for a failure to count as an error and trigger retries.
 
-With `useSuspenseQuery`, a first load suspends and a failure with no data goes to the nearest error boundary. A failed background refresh leaves existing data visible. Use `QueryErrorResetBoundary` with your error boundary’s retry control to allow a fresh attempt. [Suspense hook reference](/reference/api/functions/useSuspenseQuery)
+## Suspense and error boundaries
+
+With [useSuspenseQuery](/reference/api/functions/useSuspenseQuery), the initial load suspends and an error with no existing data propagates to the nearest React error boundary, while a failed background refetch keeps rendering the existing data and exposes `error`. Wrap your error boundary with `QueryErrorResetBoundary` and call its reset handler when retrying so the query can run again.

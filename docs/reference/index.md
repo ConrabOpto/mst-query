@@ -1,33 +1,31 @@
 # API reference
 
-Choose the operation you’re implementing. Each entry links to the signature generated from the public TypeScript source in the same build as these guides.
+Public exports grouped by area. Each entry links to its TypeScript signature generated from the library source, or you can browse [all exports](./api/).
 
-## Set up the tree
+## Store and client setup
 
-| Export | Use it to |
+| Export | Description |
 | --- | --- |
-| [createRootStore](./api/functions/createRootStore) | Register the stores that participate in normalization. |
-| [createModelStore](./api/functions/createModelStore) | Keep identified instances of one model type. |
-| [QueryClient](./api/classes/QueryClient) | Own the root store, configure defaults, fetch imperatively, and transfer server results. |
-| [createContext](./api/functions/createContext) | Get the provider and hooks for a client. |
+| [createRootStore](./api/functions/createRootStore) | Registers model stores that participate in normalization. |
+| [createModelStore](./api/functions/createModelStore) | Stores identified instances of a model type. |
+| [QueryClient](./api/classes/QueryClient) | Owns the root store, default options, imperative fetching, and dehydration. |
+| [createContext](./api/functions/createContext) | Creates a provider, store hooks, and a hydration boundary for a client. |
 
-## Fetch and display data
+## Queries
 
-| Kind of query | Define it | Read it in React |
+| Query type | Definition | Hook |
 | --- | --- | --- |
-| One current request | [createQuery](./api/functions/createQuery) | [useQuery](./api/functions/useQuery) |
-| One entry per request and scope | [createQueryMap](./api/functions/createQueryMap) | [useQuery](./api/functions/useQuery) |
-| One paginated list | [createInfiniteQuery](./api/functions/createInfiniteQuery) | [useInfiniteQuery](./api/functions/useInfiniteQuery) |
-| Shared paginated lists | [createInfiniteQueryMap](./api/functions/createInfiniteQueryMap) | [useInfiniteQuery](./api/functions/useInfiniteQuery) |
+| Singleton query | [createQuery](./api/functions/createQuery) | [useQuery](./api/functions/useQuery) |
+| Query map | [createQueryMap](./api/functions/createQueryMap) | [useQuery](./api/functions/useQuery) |
+| Singleton infinite query | [createInfiniteQuery](./api/functions/createInfiniteQuery) | [useInfiniteQuery](./api/functions/useInfiniteQuery) |
+| Infinite query map | [createInfiniteQueryMap](./api/functions/createInfiniteQueryMap) | [useInfiniteQuery](./api/functions/useInfiniteQuery) |
 
-Use [useVolatileQuery](./api/variables/useVolatileQuery) for a component-owned query. For an imperative call, see [QueryClient](./api/classes/QueryClient) and its [QueryOptions](./api/type-aliases/QueryOptions).
+For component-scoped queries that don't live on a store, see [useVolatileQuery](./api/variables/useVolatileQuery). For imperative fetching outside React, see [QueryClient](./api/classes/QueryClient) and [QueryOptions](./api/type-aliases/QueryOptions).
 
-## Save changes
+## Mutations
 
-[createMutation](./api/functions/createMutation) defines the operation. [useMutation](./api/functions/useMutation) returns a function to run it and its observable status. See [onMutate](./api/functions/onMutate) for subscribing to mutations and [OptimisticRevertMode](./api/type-aliases/OptimisticRevertMode) for rollback behavior.
+Define mutations with [createMutation](./api/functions/createMutation) and invoke them from React with [useMutation](./api/functions/useMutation). See [onMutate](./api/functions/onMutate) for subscribing to mutation completions and [OptimisticRevertMode](./api/type-aliases/OptimisticRevertMode) for rollback modes.
 
-## Render with Suspense
+## Suspense, hydration, and error boundaries
 
-Read with [useSuspenseQuery](./api/functions/useSuspenseQuery) or [useSuspenseInfiniteQuery](./api/functions/useSuspenseInfiniteQuery). [HydrationBoundary](./api/variables/HydrationBoundary) applies server state. [QueryErrorResetBoundary](./api/functions/QueryErrorResetBoundary) and [useQueryErrorResetBoundary](./api/functions/useQueryErrorResetBoundary) coordinate error recovery.
-
-[Browse all exported functions, classes and types](./api/).
+Use [useSuspenseQuery](./api/functions/useSuspenseQuery) or [useSuspenseInfiniteQuery](./api/functions/useSuspenseInfiniteQuery) with React Suspense, [HydrationBoundary](./api/variables/HydrationBoundary) to apply server-dehydrated state, and [QueryErrorResetBoundary](./api/functions/QueryErrorResetBoundary) or [useQueryErrorResetBoundary](./api/functions/useQueryErrorResetBoundary) to coordinate error recovery.

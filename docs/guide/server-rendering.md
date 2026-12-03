@@ -1,8 +1,10 @@
 # Server rendering
 
-Fetch an issue on the server when you want the first response to include its data. Each incoming request needs its own initialized `QueryClient` so two users cannot share a root store.
+To include fetched data in the initial server response, create and initialize a fresh `QueryClient` per incoming request so concurrent requests never share a root store.
 
-## Wait for data before rendering
+## Prefetching on the server
+
+Await `client.query(...)` on the server, then pass `client.dehydrate()` to `HydrationBoundary`:
 
 ```tsx
 // In a server component. RootStore is the model used by both environments.
@@ -16,11 +18,11 @@ return (
 );
 ```
 
-Use a server-capable endpoint here, such as a service client or an absolute URL. On the browser side, mount the matching `QueryClientProvider` above the boundary. The boundary finds the query by its path and model type. For a map, it can create the matching request and scope entry. Components read it with the usual hooks.
+Endpoints called during SSR must work in the server environment (for example, using a service client or an absolute URL). On the client, mount `QueryClientProvider` above `HydrationBoundary`. Hydration matches each query by its tree path and model type, creating the matching request and scope entry automatically for query maps, and client components read the hydrated data with the usual hooks.
 
-## Stream a pending response
+## Streaming with Suspense
 
-Start `client.query`, then immediately call `dehydrate()` and pass the state through a React server component boundary. Wrap the consumer in `Suspense` and read the data with `useSuspenseQuery`. Handle the imperative promise’s rejection as well. The pending promise in the dehydrated state carries the failure to the client.
+To stream a query without blocking the initial HTML response, start `client.query(...)` without awaiting it, pass `client.dehydrate()` across the React Server Component boundary immediately, and read the query with `useSuspenseQuery` inside `<Suspense>`:
 
 ```tsx
 void client.query(client.rootStore.issues.detail, { request: { id } })
@@ -35,8 +37,10 @@ return (
 );
 ```
 
-Dehydration includes queries selected through `client.query`. Successful responses carry their raw result and timestamp. Pending ones carry a promise, so use a transport that supports React streaming. A plain JSON round trip cannot carry that promise. Loading another page of an infinite query clears its initial response from dehydration.
+Attach a `.catch(...)` handler on the server to avoid unhandled rejections; the pending promise in the dehydrated state still forwards errors to the client.
 
-## Supply metadata on the client
+`dehydrate()` includes queries started through `client.query`. Resolved queries carry their raw response and timestamp, while in-flight queries carry a promise and therefore require a React streaming transport rather than plain JSON serialization. Loading additional pages on an infinite query clears its initial response from dehydration.
 
-Metadata such as a GraphQL document stays local. Supply it when the client hook or imperative query selects the same operation. The first matching use can associate that metadata with the hydrated response. Later refetches use it even when the initial hydrated result was fresh enough to skip a network call. [Working Next.js example](https://github.com/ConrabOpto/mst-query/tree/main/integrations/next)
+## Client metadata
+
+Non-serializable metadata, such as a GraphQL document, is not sent from the server. Pass it in the client hook or imperative query call; the first matching call attaches the metadata to the hydrated entry so subsequent refetches have it even if the initial hydrated data was fresh enough to skip a network request. See the [Next.js integration example](https://github.com/ConrabOpto/mst-query/tree/main/integrations/next) for a full setup.

@@ -1,12 +1,12 @@
 # Models and references
 
-Suppose an inbox shows issue 42 and a detail panel opens beside it. Both endpoints return a title. The question is where that title will live after the responses arrive.
+Instead of keeping separate copies of the same record inside each query result, mst-query normalizes identified models into MST model stores and lets queries store references to them.
 
-## Give the issue one home
+## Model stores and normalization
 
-Define the issue with `types.identifier` and register a model store for its type under `createRootStore`. Declare the detail query’s data as `types.reference(Issue)` and the list’s items as `types.array(types.reference(Issue))`. The [first query](./first-query) shows the store setup.
+To normalize an entity, give its model a `types.identifier` property and register a model store for it under `createRootStore` (see [Store and query setup](./first-query#store-and-query-setup)). Queries then declare their `data` using references, such as `types.reference(Issue)` for a detail query or `types.array(types.reference(Issue))` for a list.
 
-When the list response contains `{ id: '42', title: 'Fix sidebar' }`, mst-query merges it into the issue store. The list records a reference. When the detail response returns that ID with a new title, mst-query updates the issue the list already points to.
+When a list response returns `{ id: '42', title: 'Fix sidebar' }`, mst-query merges it into the `Issues` model store and stores a reference in the list. If a detail query later returns issue `'42'` with a new title, mst-query updates that same model instance in place, so the list immediately reflects the new title too:
 
 ```ts
 const issue = issues.models.get('42');
@@ -14,9 +14,11 @@ const selected = issues.detail.data;
 // After fetching issue 42, selected === issue.
 ```
 
-Use a model for data whose identity matters across responses. A scalar count or a frozen JSON payload can live directly in the query. A frozen payload has no per-entity reconciliation.
+Use an identified model when the same entity can appear in multiple responses. For values that don't need entity-level sharing (such as counts or opaque JSON), store them directly as primitives or `types.frozen()` on the query.
 
-## Read the field where you render it
+## Observing model fields
+
+Because models are standard MobX-State-Tree instances, any `observer` component that reads a field reacts to changes on that field:
 
 ```tsx
 import { observer } from 'mobx-react';
@@ -28,10 +30,12 @@ const IssueTitle = observer(({ issue }: { issue: Instance<typeof Issue> }) => (
 ));
 ```
 
-MobX tracks the read of `issue.title`. A change to that field updates this component. You can pass the issue through props and read it in several observers without mounting more fetching hooks or keeping a second copy in React state. For derived state, such as a label built from two fields, an MST view can read those fields directly.
+You can pass `issue` down via props to multiple components without mounting extra query hooks or copying values into React state. For derived values computed from several fields, define an MST `.views(...)` getter on the model.
 
-## Decide what a response tells you
+## Entity updates vs. list membership
 
-An edit that returns issue 42 can update its title wherever it appears. It says nothing about whether issue 42 still belongs in an “open issues” list. When an edit changes membership, ordering, or a server-computed total, update that part explicitly or [invalidate the list](./mutations#refresh-list-membership).
+Merging an updated issue refreshes its fields everywhere it is referenced, but it cannot tell whether the issue still matches a filtered query (for example, whether a closed issue still belongs in an "open issues" list) or how a server-computed total changed. When a write affects membership, ordering, or aggregates, update the list in an MST action or [invalidate the query](./mutations#updating-lists-after-a-mutation).
 
-Model lifetime is separate from freshness. Query results and references in the tree can keep models reachable. The client periodically collects unused models. Keep a reference in the tree for a model your UI needs to retain after its query goes away.
+## Model lifetime and garbage collection
+
+Model lifetime is independent of query freshness. Models stay in the tree as long as a query result or another property under the root store references them, and `QueryClient` periodically garbage-collects unreferenced models. If your UI needs to keep a model around after its query expires or changes request, hold a reference to it in your store.

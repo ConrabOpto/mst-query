@@ -1,25 +1,25 @@
 # Coming from React Query
 
-If you use TanStack Query (React Query), freshness, retries, and invalidation will feel familiar. The biggest change is where a piece of fetched data lives. Consider an issue title that appears on a list and a detail screen.
+Freshness, retries, invalidation, and status flags in mst-query closely follow TanStack Query (React Query). The main difference is where fetched entities live and how updates propagate across screens.
 
-## One edit, two screens
+## Cache keys vs. normalized models
 
-In TanStack Query you might fetch the screens under `['issues', { state: 'open' }]` and `['issue', '42']`. Each key identifies a cached query result. After a successful edit you can update the detail result with `setQueryData` and update or invalidate the list. TanStack Query also tracks which result properties a component reads. [Query keys](https://tanstack.com/query/latest/docs/framework/react/guides/query-keys) · [Updating from mutation responses](https://tanstack.com/query/latest/docs/framework/react/guides/updates-from-mutation-responses)
+In TanStack Query, each [query key](https://tanstack.com/query/latest/docs/framework/react/guides/query-keys) (such as `['issues', { state: 'open' }]` and `['issue', '42']`) holds its own cached result. After a mutation, you typically update affected caches with `setQueryData` or invalidate them (see TanStack Query's [Updates from mutation responses](https://tanstack.com/query/latest/docs/framework/react/guides/updates-from-mutation-responses)).
 
-In mst-query you can give issue 42 an MST identifier and a model store. When both queries return references to that type, they point to the same issue instance. If the edit returns issue 42 with its new title, mst-query merges the response into that instance. MobX then updates each `observer` that read the title. You can skip the two cache writes, an ID-to-object lookup in each component, and an effect that copies the result to local state. [How references work](./models)
+In mst-query, entities with a `types.identifier` live in a model store and queries store MST references to them (see [Models and references](./models)). When a mutation or refetch returns an updated issue, mst-query merges the response into that single model instance, and MobX re-renders every `observer` component reading the changed fields without manual `setQueryData` writes, per-component ID lookups, or syncing query results into local state.
 
-## Match the concept to the job
+## Concept mapping
 
-| Job | With TanStack Query | With mst-query |
+| Concept | TanStack Query | mst-query |
 | --- | --- | --- |
-| Identify a request | Choose a query key that includes the variables the fetch depends on. | A singleton tracks one current request. A query map selects an entry by request and optional scope. |
-| Show one request in two places | Observe the same query key in both components. | Mount one singleton hook and read its model from both observers, or mount hooks on the same map entry. |
-| Derive a label from server data | Derive it while rendering or select part of a query result. | Read observable fields in an observer or an MST view. MobX tracks those reads. |
-| Change a title after saving | Update or invalidate affected cached results. | Merge an identified issue from the response. All references see the change. |
-| Recompute which issues match a server filter | Re-fetch the affected query or update its cached list. | Invalidate the affected query or edit the list of references yourself. |
+| Request identity | A query key containing the variables the fetch depends on | A singleton tracks one active request; a query map selects an entry by `request` and optional `scope` |
+| Shared query across components | Observe the same query key in both components | Mount one singleton hook and read its model from other observers, or share a query map entry |
+| Derived values | Compute during render or via `select` | Read observable fields in an `observer` or define an MST `.views(...)` getter |
+| Updating an entity after a write | Update or invalidate affected cache keys | Return the identified model from the mutation; all references see the updated fields |
+| Updating filtered list membership | Refetch the query or update its cached array | Invalidate the query or update the reference array in an MST action |
 
-## Keep request identity and model identity separate
+## Request identity vs. model identity
 
-`{ id: '42' }` as a map request selects a **fetch**. The identifier on `Issue` selects an **entity**. Two differently filtered lists can have independent loading states, pagination, and timestamps while showing the same issue. Put parameters that change the result, such as the filter and sort order, in the request.
+A query map's `request` (such as `{ id: '42' }`) identifies a **fetch** (its loading state, timestamps, and pagination), while `types.identifier` on a model identifies the **entity**. Two differently filtered lists maintain independent status and pagination while pointing to the same `Issue` instances, so any parameter that affects the server response belongs in `request`.
 
-You still choose when data becomes stale, how to handle a failed request, and which lists a mutation affects. An MST model store and MobX observation take care of sharing identified records and notifying their readers. [MST references](https://mobx-state-tree.js.org/concepts/references) · [MobX and React](https://mobx.js.org/react-integration.html)
+Stale times, error handling, and list invalidation remain explicit, while [MST references](https://mobx-state-tree.js.org/concepts/references) and [MobX React observation](https://mobx.js.org/react-integration.html) handle entity sharing and fine-grained updates.

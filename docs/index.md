@@ -1,25 +1,26 @@
-# Learn mst-query
+# mst-query
 
-A list of issues and an issue detail page can show the same title. When someone renames the issue, both screens should show the new name. In mst-query, each query keeps track of its own request, and both screens can read the same issue model.
+mst-query is a query and caching library for [MobX-State-Tree](https://mobx-state-tree.js.org/). Queries track request state (loading, freshness, retries, and pagination) while fetched entities live in MST model stores. When an entity changes after a refetch or mutation, every screen referencing it updates automatically.
 
-## Start with one screen
+## Getting started
 
-[Write your first query](/guide/first-query) to fetch an issue, put it in a store, and display its title. The example uses the **v5 alpha** from the repository. If you already use v4, start with the [migration guide](/migration).
+Start with the [quick start](/guide/first-query) to set up a store, fetch an issue, and render it in React. These docs cover the **v5 alpha** on `main`; if you are upgrading from v4, see the [migration guide](/migration).
 
-## Follow the data
+## How it works
 
-1. **A query calls your endpoint.** You describe the request and tell mst-query how to fetch the response. You can use REST, GraphQL, or an existing client.
-2. **The response updates the tree.** A model store keeps an issue under its identifier. A query whose data is an issue reference points to that instance. [Models and references](/guide/models)
-3. **React reads the model.** MobX tracks the observable fields an `observer` component reads during render. When the title changes, the components displaying it update.
+1. **Fetch**: A query defines a request model, a data type, and an `endpoint` function. It works with REST, GraphQL, or any async client.
+2. **Normalize**: Models with a `types.identifier` are merged into their model store, and queries store MST references to those instances rather than separate copies. See [Models and references](/guide/models).
+3. **Observe**: MobX tracks which observable fields each `observer` component reads during render, so only the components reading a changed field re-render.
 
-## Choose a guide
+## Guides
 
-| When you need to… | Read |
+| Guide | Topics |
 | --- | --- |
-| Share one request across mounted screens | [Sharing queries](/guide/sharing) |
-| Keep showing the last result during a refresh | [Freshness and errors](/guide/freshness) |
-| Save an edit or change a list after a save | [Mutations](/guide/mutations) |
-| Load the next page of a list | [Pagination](/guide/pagination) |
-| Send data from a server component | [Server rendering](/guide/server-rendering) |
+| [Models and references](/guide/models) | Normalized model stores, references, and garbage collection |
+| [Sharing queries](/guide/sharing) | Singleton queries, query maps, imperative fetching, and cache expiration |
+| [Freshness and errors](/guide/freshness) | Status flags, `staleTime`, refetching, retries, and Suspense error boundaries |
+| [Mutations](/guide/mutations) | Writing changes, invalidating lists, and optimistic updates |
+| [Pagination](/guide/pagination) | Page-by-page queries and infinite lists |
+| [Server rendering](/guide/server-rendering) | Server prefetching, streaming with Suspense, and hydration |
 
-Coming from TanStack Query? [Compare the two data models](/guide/react-query). For a specific function, option, or return type, use the [API reference](/reference/).
+If you are coming from TanStack Query, see [Coming from React Query](/guide/react-query). For full TypeScript signatures, browse the [API reference](/reference/).

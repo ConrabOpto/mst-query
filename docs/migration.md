@@ -1,25 +1,25 @@
-# Migrate from v4 to v5
+# Migrating from v4 to v5
 
-Start with the components that fetch data, then check loading indicators, error handling, and list pagination. Existing singleton query definitions can continue to serve a screen with one fetching hook.
+Summary of breaking changes and behavior updates when upgrading from mst-query 4.x to 5.0. Existing singleton query definitions continue to work as long as only one fetching hook is mounted per instance.
 
-## Check your dependencies
+## Requirements
 
-Use React and React DOM 19, MobX 7, and mobx-state-tree 9. The [installation steps](/guide/first-query#install-the-v5-alpha) explain how to try the v5 alpha from source.
+mst-query 5 requires React and React DOM 19, MobX 7, and mobx-state-tree 9. See [Installation](/guide/first-query#installation) to try the v5 alpha from source.
 
-## Update loading indicators
+## Status and loading flags
 
-| In v4 | In v5 |
+| v4 | v5 |
 | --- | --- |
-| Query `isLoading` used for any network activity | Use `isFetching`. |
-| A spinner shown during the first fetch | Use `isLoading`. A disabled query can be `isPending` without fetching. |
-| Mutation `isLoading` | Use `isPending`. It stays true while overlapping or queued calls are outstanding. |
-| `isRefetching` used to detect a call to `refetch()` | It now covers a background fetch with data or an error, excluding `queryMore`. |
+| Query `isLoading` for any active request | Use `isFetching`. |
+| First-load spinner (`isLoading && !data`) | Use `isLoading`. Disabled queries can be `isPending` without fetching. |
+| Mutation `isLoading` | Use `isPending`. It stays `true` until all overlapping or queued calls finish. |
+| `isRefetching` for explicit `refetch()` calls | Covers any background fetch while the query already has data or an error, excluding `queryMore`. |
 
-A failed refresh can keep the last successful data for the same request. Check `isLoadingError` for a screen-blocking failure and `isRefetchError` for a failed refresh. Suspense keeps rendering existing data when that refresh fails.
+Failed refetches for the same request now retain the last successful data instead of clearing it. Use `isLoadingError` when the query failed with no data to render, and `isRefetchError` when a background refresh failed while previous data is still available. With Suspense, a failed background refresh keeps rendering the existing data.
 
-## Find singleton queries with two hooks
+## Singleton query hooks
 
-A second mounted query hook on the same singleton now throws, including when a hook is disabled. Keep the fetching hook in one place and let other observers read its model. When each consumer needs a hook, switch the definition to a query map.
+Mounting a second `useQuery` or `useInfiniteQuery` hook on the same singleton now throws, even if one of the hooks is disabled. Keep a single fetching hook and let other `observer` components read from the query model directly, give each consumer its own query instance, or switch the definition to a [query map](/guide/sharing#query-maps).
 
 ```ts
 // After switching the definition from createQuery to createQueryMap:
@@ -27,11 +27,11 @@ const { data } = useQuery(issues.byId, { request: { id } });
 const entry = issues.byId.get({ id }); // may be undefined before the first fetch
 ```
 
-Pass a request to imperative map calls. A map owns several entries, so it has no single current `data` value. [Sharing queries](/guide/sharing)
+Because a map holds multiple entries rather than a single `data` value, pass a `request` to imperative map calls as well.
 
-## Check retries, focus, and invalidation
+## Retries, window focus, and invalidation
 
-Browser queries now retry failed requests three times. Returning to a visible tab refreshes stale, mounted, enabled queries. These settings reproduce the older behavior where needed, including in tests that expect an immediate error.
+Browser queries now retry failed requests three times by default, and returning to a visible tab automatically refetches stale, mounted, enabled queries. To keep the v4 defaults (or avoid retry delays in tests that assert on errors), configure `queryOptions` on the client:
 
 ```ts
 const client = new QueryClient({
@@ -40,16 +40,14 @@ const client = new QueryClient({
 });
 ```
 
-Invalidation marks data stale. Automatic refetching requires an enabled observer. Use an explicit `refetch()` if an action needs the response now. Cached or seeded data keeps its original timestamp when one is supplied, so its freshness can expire sooner than in v4.
+`invalidate()` marks data stale and only triggers an automatic refetch when an enabled hook is observing it; call `refetch()` directly if an action needs fresh data right away. Data hydrated from a response cache or seeded with a timestamp also preserves its original timestamp, so `staleTime` is measured from that timestamp rather than from when it was applied.
 
-## Check imperative calls and pagination
+## Imperative calls, mutations, and pagination
 
-- **From 4.13.5.** Keep `queryClient.query`. It returns normalized data and rejects on failure. If an earlier alpha used `prefetchQuery`, replace that call and handle its rejection, including in background work.
-- **Synchronous mutation errors.** An endpoint that throws synchronously now rejects `mutate()`. Code that previously only inspected the resolved error result should also handle the rejection.
-- **Infinite singletons.** Use either changes to the hook’s pagination option or calls to `queryMore` to advance a given request. Combining them now raises an error. [Pagination](/guide/pagination)
+- **`queryClient.query`**: Carried forward from 4.13.5, it returns normalized data and rejects on failure. If an earlier v5 alpha used `prefetchQuery`, replace it with `queryClient.query` and handle rejections on background calls.
+- **Synchronous mutation throws**: An endpoint that throws synchronously now rejects `mutate()`. Code that previously only checked the resolved `error` field should also handle the rejection.
+- **Infinite singletons**: Advance a given request either by changing the hook's `pagination` option or by calling `queryMore`, not both; combining them now throws. See [Infinite queries](/guide/pagination#infinite-queries).
 
-## Remove manual garbage collection
+## Automatic garbage collection
 
-Remove `rootStore.runGc()`. Automatic collection runs after tree changes, at most once per configured interval. The browser default is five minutes. Set `gcInterval: Infinity` on the client to disable automatic collection, or `0` for collection on the next turn. Keep a reference under the root store for models the application still needs.
-
-After upgrading, exercise a first load, a failed background refresh, two screens showing the same issue, and a paginated list. Those paths expose the most visible behavior changes.
+`rootStore.runGc()` has been removed. Unused models are now collected automatically after root store changes, at most once per `gcInterval` (five minutes by default in the browser). Pass `gcInterval: Infinity` to disable automatic collection, or `0` to collect on the next turn. Models that need to stay alive after their query goes away should remain referenced somewhere under the root store.

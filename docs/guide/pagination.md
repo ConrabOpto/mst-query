@@ -1,14 +1,14 @@
 # Pagination
 
-First decide what the user sees when another page arrives. A table usually replaces page one with page two. A “load more” button usually keeps the first page and appends the second.
+Paginated UIs typically either replace the current page (as in a table) or append new pages to an existing list (as in a "Load more" feed). mst-query supports both with query maps and infinite queries.
 
-## Replace a page
+## Page-by-page pagination
 
-Use a regular query map and include the page number, filters, and sort order in the request. Each distinct request then has its own entry. Returning to a previous page can show its existing data while the app checks freshness.
+For tables or discrete pages, use a regular `createQueryMap` and include the page number, filters, and sort order in `request`. Each combination gets its own cache entry, so navigating back to a previously visited page renders its cached data immediately while revalidating if stale.
 
-## Append a page
+## Infinite queries
 
-Use `createInfiniteQuery` for a list owned by one hook or `createInfiniteQueryMap` for shared lists. Put the filter in `request` and the cursor or offset in `pagination`. Tell mst-query how to combine a page with the current data.
+For lists that append pages, use `createInfiniteQuery` (for a single hook) or `createInfiniteQueryMap` (for shared lists). Put filter parameters in `request`, the cursor or offset in `pagination`, and merge incoming pages in `onQueryMore`:
 
 ```ts
 const Feed = createInfiniteQueryMap('Feed', {
@@ -40,8 +40,8 @@ const { data, queryMore, isFetchingMore } = useInfiniteQuery(issues.feed, {
 }>Load more</button>
 ```
 
-On a map, the hook’s pagination option initializes the entry. Advance it with `queryMore`. On a singleton, you can instead drive pagination by changing the hook option. Pick one mechanism per request.
+On an infinite query map, the hook's `pagination` option only initializes the entry and subsequent pages are loaded via `queryMore`. On a singleton infinite query, you can either call `queryMore` or advance pages by changing the `pagination` option, though you cannot mix both for the same request.
 
-## Decide what a refresh means
+## Refetching and ordering
 
-A refetch replaces the result with a single page. It does not replay the entire page history. If the server can reorder rows between requests, use its cursor or deduplicate by ID when merging pages. An issue’s identity is shared across lists, but the order of the references is specific to each list.
+Refetching an infinite query replaces the result with a single page rather than replaying every page loaded so far. If items can shift position between requests, use cursor-based pagination or deduplicate by ID inside `onQueryMore`. Entity fields remain shared across lists through MST references, while each list manages its own ordering.

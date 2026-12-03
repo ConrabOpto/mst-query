@@ -1,10 +1,10 @@
-# Your first query
+# Quick start
 
-Build a screen that loads issue 42 and displays its title. You’ll need an endpoint that answers `GET /api/issues/42` with JSON like `{"id":"42","title":"Fix the sidebar"}`.
+This walkthrough fetches issue `42` from `GET /api/issues/42` (returning JSON such as `{"id":"42","title":"Fix the sidebar"}`), stores it in MobX-State-Tree, and renders it in React.
 
-## Install the v5 alpha
+## Installation
 
-These docs follow v5 on `main`. To try this source version alongside an existing React app, build a tarball from the repository with Node 24.
+These docs follow v5 on `main`. To test this version in an existing React app, pack a local tarball from the repository using Node 24:
 
 ```sh
 git clone https://github.com/ConrabOpto/mst-query.git
@@ -13,15 +13,15 @@ npm ci
 npm pack
 ```
 
-From your app, install the tarball printed by `npm pack` and the matching peers. Adjust the path to your checkout.
+Then install the generated tarball and the v5 peer dependencies in your app (adjusting the path to your checkout):
 
 ```sh
 npm install ../mst-query/packages/mst-query/mst-query-5.0.0-alpha.0.tgz mobx@7 mobx-state-tree@9 mobx-react@10 react@19 react-dom@19
 ```
 
-## Describe an issue and how to fetch it
+## Store and query setup
 
-Create `store.ts`. The request contains the issue ID. The endpoint receives that request and an abort signal. Check the HTTP status yourself because `fetch` resolves for responses such as 404.
+Create `store.ts` with an `Issue` model, a query that fetches an issue by ID, a model store to hold normalized issues, and a `QueryClient`. Because `fetch` does not reject on HTTP error statuses like `404`, check `response.ok` in the endpoint and throw on failure.
 
 ```ts
 import { types } from 'mobx-state-tree';
@@ -53,11 +53,11 @@ export const client = new QueryClient({ RootStore });
 export const { QueryClientProvider, useRootStore } = createContext(client);
 ```
 
-`Issues` has two jobs here. Its `models` map holds issues by ID. Its `detail` query keeps the current request, its status, and a reference to the issue it fetched.
+Here, `Issues` holds normalized `Issue` instances in its `models` map, while `detail` tracks the current request, loading and error status, and a reference to the fetched issue.
 
-## Read the result
+## Reading a query in React
 
-In `App.tsx`, wrap the component that reads the title in `observer`. The provider initializes the client and gives the component access to the root store.
+In `App.tsx`, mount `QueryClientProvider` at the root and wrap any component that reads query or model fields in `observer`:
 
 ```tsx
 import { observer } from 'mobx-react';
@@ -81,8 +81,8 @@ export default function App() {
 }
 ```
 
-On the first render, the component shows the loading message. When the request succeeds, `data` and `issues.models.get('42')` point to the same issue. A later refresh can fail while the last title is still on screen.
+On the initial render, `isLoading` is `true` while the first request runs. Once it resolves, `data` and `issues.models.get('42')` point to the same MST model instance. If a later background refresh fails, the previous `data` stays available alongside `error`, so the component can keep rendering the last title.
 
-## Try changing the request
+## Changing the request
 
-Change the `id` prop to another issue. The same query instance now tracks that request. To display both detail screens at once, give each screen its own query instance or [use a query map](./sharing).
+Passing a different `id` prop updates the request tracked by `issues.detail`. If you need to render two different issues at the same time, give each screen its own query instance or switch to a [query map](./sharing).

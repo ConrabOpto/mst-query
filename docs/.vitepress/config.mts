@@ -2,7 +2,7 @@ import { defineConfig } from 'vitepress'
 
 const learn = [
   { text: 'Overview', link: '/' },
-  { text: 'Your first query', link: '/guide/first-query' },
+  { text: 'Quick start', link: '/guide/first-query' },
   { text: 'Coming from React Query', link: '/guide/react-query' },
 ]
 const guides = [
@@ -16,7 +16,7 @@ const guides = [
 
 export default defineConfig({
   title: 'mst-query',
-  description: 'Learn how to fetch and update data in a MobX-State-Tree app.',
+  description: 'Query library for mobx-state-tree.',
   base: '/mst-query/',
   srcExclude: ['README.md'],
   transformPageData(page) {
@@ -27,7 +27,7 @@ export default defineConfig({
   themeConfig: {
     siteTitle: 'mst-query',
     nav: [
-      { text: 'Learn', link: '/guide/first-query' },
+      { text: 'Guides', link: '/guide/first-query' },
       { text: 'API reference', link: '/reference/' },
       { text: 'Migration', link: '/migration' },
     ],
@@ -35,9 +35,9 @@ export default defineConfig({
       { text: 'Getting started', items: learn },
       { text: 'Guides', items: guides },
       { text: 'Reference', items: [
-        { text: 'API by task', link: '/reference/' },
+        { text: 'API overview', link: '/reference/' },
         { text: 'All exports', link: '/reference/api/' },
-        { text: 'Migrate from v4 to v5', link: '/migration' },
+        { text: 'Migrating from v4 to v5', link: '/migration' },
       ] },
     ],
     search: { provider: 'local' },
