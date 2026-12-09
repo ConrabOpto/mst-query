@@ -258,6 +258,22 @@ const MesssageListView = observer((props) => {
 });
 ```
 
+An infinite query can define `getRefetchPagination` to choose which rows a plain
+`refetch()` reloads after `queryMore`. For offset paging, for example,
+`getRefetchPagination: ({ data }) => ({ offset: 0, limit: Math.max(50, data?.items.length ?? 0) })`
+refreshes the loaded range. Explicit pagination takes precedence. Without this option,
+refetch keeps the current pagination. A refetch for a different request passes null as its data.
+
+`useInfiniteQuery` returns `isLoading` while it fetches a list without data for the
+requested filter. When a filter change triggers a new request, `isLoading` is true from
+the first render, even if the old rows are still visible. A filter change alone doesn't
+set it when fetching is disabled.
+
+Refreshing rows already displayed for the same filter sets `isRefetching`, not `isLoading`.
+Loading another page sets `isFetchingMore`. You can disable selection with `isLoading`
+and keep it available during refreshes and pagination. For a spinner covering all three,
+use `isLoading || isRefetching || isFetchingMore`. The model's `query.isLoading` is unchanged.
+
 Parallel `queryMore` calls can finish out of order and each calls `onQueryMore` while the
 request remains the same. Changing the request (for example, its filter) discards pending
 pages from the previous request before they update models or call `onQueryMore`, even if

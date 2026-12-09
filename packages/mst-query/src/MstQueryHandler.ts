@@ -125,7 +125,7 @@ export class QueryObserver {
         this.isMounted = false;
     }
 
-    setOptions(options: any) {
+    setOptions(options: any, requestChanged?: boolean) {
         this.subscribe();
 
         if (this.isQuery) {
@@ -137,28 +137,9 @@ export class QueryObserver {
                 options.isReenabled = true;
             }
 
-            const refetchRequestOnChanged =
-                options.refetchOnChanged === 'all' || options.refetchOnChanged === 'request';
-            options.isRequestEqual = true;
-            if (options.enabled && refetchRequestOnChanged) {
-                options.isRequestEqual = isVariableEqual(
-                    this.query.variables.request,
-                    options.request,
-                );
-            }
-
-            if (options.enabled && typeof options.refetchOnChanged === 'function') {
-                if (this.query.variables.request && this.query.variables.pagination) {
-                    options.isRequestEqual = !options.refetchOnChanged({
-                        prevRequest: this.query.variables.request,
-                        prevPagination: this.query.variables.pagination,
-                    });
-                } else if (this.query.variables.request) {
-                    options.isRequestEqual = !options.refetchOnChanged({
-                        prevRequest: this.query.variables.request,
-                    });
-                }
-            }
+            options.isRequestEqual = !(
+                requestChanged ?? shouldRefetchRequest(this.query.variables, options)
+            );
 
             const cacheEntry = options.cacheKey
                 ? this.queryStore.getQueryData(this.handler.type, options.cacheKey)
@@ -294,6 +275,20 @@ export class QueryObserver {
     }
 }
 
+export function shouldRefetchRequest(variables: any, options: any): boolean {
+    if (!options.enabled) return false;
+    if (typeof options.refetchOnChanged === 'function' && variables.request) {
+        const previous = variables.pagination
+            ? { prevRequest: variables.request, prevPagination: variables.pagination }
+            : { prevRequest: variables.request };
+        return !!options.refetchOnChanged(previous);
+    }
+    return (
+        (options.refetchOnChanged === 'all' || options.refetchOnChanged === 'request') &&
+        !isVariableEqual(variables.request, options.request)
+    );
+}
+
 function subscribe(target: any, options: any) {
     const observer = new QueryObserver(target, false);
     observer.setOptions(options);
@@ -319,6 +314,10 @@ export function onMutate<T extends Instance<MutationReturnType>>(
 
 export class MstQueryHandler {
     isLoading = false;
+    // An imperative request change can leave the previous request's data on the model.
+    dataMatchesRequest = true;
+    // isFetchingMore counts all pending pages; isPageRun describes only the latest run.
+    isPageRun = false;
     isRefetching = false;
     isFetchingMore = false;
     pendingQueryMoreCount = 0;
@@ -328,6 +327,7 @@ export class MstQueryHandler {
 
     options: {
         endpoint: EndpointType;
+        getRefetchPagination?: (options: { data: any }) => any;
         onQueryMore?: (options: any) => void;
         meta?: { [key: string]: any };
         scope?: MutationScope;
@@ -365,6 +365,8 @@ export class MstQueryHandler {
 
         makeObservable(this, {
             isLoading: observable,
+            dataMatchesRequest: observable,
+            isPageRun: observable,
             isRefetching: observable,
             isFetchingMore: observable,
             isFetched: observable,
@@ -601,6 +603,7 @@ export class MstQueryHandler {
 
     // `run` must be called before this, since it assigns the abort controller of the current run
     handleResponse(promise: Promise<any>, options: OnResponseOptions = {}) {
+        this.isPageRun = !!options.isQueryMore;
         const abortController = this.abortController;
         const requestVersion = this.requestVersion;
         let settle: (() => void) | undefined;
@@ -742,6 +745,18 @@ export class MstQueryHandler {
     };
 
     refetch = (options: any = {}): Promise<() => any> => {
+        if (
+            this.options.getRefetchPagination &&
+            (options.pagination === undefined || options.pagination === EmptyPagination)
+        ) {
+            const sameRequest = isVariableEqual(this.model.variables.request, options.request);
+            options = {
+                ...options,
+                pagination: this.options.getRefetchPagination({
+                    data: sameRequest ? this.model.data : null,
+                }),
+            };
+        }
         this.isRefetching = true;
 
         options.request = options.request ?? this.model.variables.request;
@@ -952,6 +967,7 @@ export class MstQueryHandler {
         this.variablesInitialized = true;
         if (!isRequestEqual) {
             this.requestVersion += 1;
+            this.dataMatchesRequest = false;
         }
     }
 
@@ -991,6 +1007,7 @@ export class MstQueryHandler {
                     opts.cacheTime,
                 );
             }
+            this.dataMatchesRequest = true;
         });
 
         return this.model.data;

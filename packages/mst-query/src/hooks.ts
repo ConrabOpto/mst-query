@@ -1,6 +1,6 @@
 'use client';
 import { equal } from '@wry/equality';
-import { Instance, SnapshotIn, isAlive, isStateTreeNode } from 'mobx-state-tree';
+import { getSnapshot, Instance, SnapshotIn, isAlive, isStateTreeNode } from 'mobx-state-tree';
 import { useContext, useEffect, useRef, useState, type Context as ReactContext } from 'react';
 import {
     VolatileQuery,
@@ -11,7 +11,7 @@ import {
 } from './create';
 import { Context } from './context';
 import { QueryClient } from './QueryClient';
-import { CacheOptions, EmptyPagination, EmptyRequest, isVariableEqual, QueryObserver, OptimisticRevertMode } from './MstQueryHandler';
+import { CacheOptions, EmptyPagination, EmptyRequest, isVariableEqual, QueryObserver, OptimisticRevertMode, shouldRefetchRequest } from './MstQueryHandler';
 import { useEvent } from './utils';
 
 function mergeWithDefaultOptions(key: string, options: any, queryClient: QueryClient<any>) {
@@ -219,6 +219,9 @@ export function useInfiniteQuery<T extends Instance<InfiniteQueryReturnType>>(
         );
     }
 
+    const variablesAtRender = getSnapshot(query.variables);
+    const requestChanged = shouldRefetchRequest(query.variables, options);
+
     useEffect(() => {
         if (observer.query !== query) {
             setObserver(new QueryObserver(query, true));
@@ -227,9 +230,13 @@ export function useInfiniteQuery<T extends Instance<InfiniteQueryReturnType>>(
 
     useEffect(() => {
         if (observer.query === query) {
-            observer.setOptions(options);
+            // Another observer may have changed the model between render and commit.
+            observer.setOptions(
+                options,
+                getSnapshot(query.variables) === variablesAtRender ? requestChanged : undefined,
+            );
         }
-    }, [observer, query, options]);
+    }, [observer, query, options, variablesAtRender, requestChanged]);
 
     useEffect(() => {
         return () => {
@@ -237,13 +244,18 @@ export function useInfiniteQuery<T extends Instance<InfiniteQueryReturnType>>(
         };
     }, [observer]);
 
+    const handler = query.__MstQueryHandler;
+    const isFetchingList = query.isLoading && !handler.isPageRun;
+    const isRefetching =
+        isFetchingList && !requestChanged && query.data != null && handler.dataMatchesRequest;
+
     return {
         data: query.data as (typeof query)['data'],
         dataUpdatedAt: query.__MstQueryHandler.cachedAt?.getTime(),
         error: query.error,
         isFetched: query.isFetched,
-        isLoading: query.isLoading,
-        isRefetching: query.isRefetching,
+        isLoading: requestChanged || (isFetchingList && !isRefetching),
+        isRefetching,
         isFetchingMore: query.isFetchingMore,
         query: query,
         refetch: query.refetch,
