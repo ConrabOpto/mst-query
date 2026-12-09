@@ -244,13 +244,18 @@ export function useInfiniteQuery<T extends Instance<InfiniteQueryReturnType>>(
         };
     }, [observer]);
 
+    const handler = query.__MstQueryHandler;
+    const isFetchingList = query.isLoading && !handler.isPageRun;
+    const isRefetching =
+        isFetchingList && !requestChanged && query.data != null && handler.dataMatchesRequest;
+
     return {
         data: query.data as (typeof query)['data'],
         dataUpdatedAt: query.__MstQueryHandler.cachedAt?.getTime(),
         error: query.error,
         isFetched: query.isFetched,
-        isLoading: requestChanged || (query.isLoading && !query.__MstQueryHandler.isPageRun),
-        isRefetching: query.isRefetching,
+        isLoading: requestChanged || (isFetchingList && !isRefetching),
+        isRefetching,
         isFetchingMore: query.isFetchingMore,
         query: query,
         refetch: query.refetch,

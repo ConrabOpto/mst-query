@@ -314,6 +314,8 @@ export function onMutate<T extends Instance<MutationReturnType>>(
 
 export class MstQueryHandler {
     isLoading = false;
+    // An imperative request change can leave the previous request's data on the model.
+    dataMatchesRequest = true;
     // isFetchingMore counts all pending pages; isPageRun describes only the latest run.
     isPageRun = false;
     isRefetching = false;
@@ -363,6 +365,7 @@ export class MstQueryHandler {
 
         makeObservable(this, {
             isLoading: observable,
+            dataMatchesRequest: observable,
             isPageRun: observable,
             isRefetching: observable,
             isFetchingMore: observable,
@@ -964,6 +967,7 @@ export class MstQueryHandler {
         this.variablesInitialized = true;
         if (!isRequestEqual) {
             this.requestVersion += 1;
+            this.dataMatchesRequest = false;
         }
     }
 
@@ -1003,6 +1007,7 @@ export class MstQueryHandler {
                     opts.cacheTime,
                 );
             }
+            this.dataMatchesRequest = true;
         });
 
         return this.model.data;
