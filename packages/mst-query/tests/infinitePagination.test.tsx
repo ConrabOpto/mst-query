@@ -95,6 +95,47 @@ test('omitting the pagination option leaves paging to queryMore', async () => {
     await findByText('a@0,a@1');
 });
 
+test('only retained rows for another filter are placeholder data', async () => {
+    const { result, render, Comp } = setup();
+    const options = { placeholderData: (previous: unknown) => previous };
+    const { findByText, rerender } = render(<Comp id="a" options={options} />);
+    await findByText('a@0');
+
+    let resolve!: (page: { items: string[] }) => void;
+    const nextPage = () =>
+        new Promise<{ items: string[] }>((done) => {
+            resolve = done;
+        });
+    endpoint.mockImplementation(nextPage);
+    rerender(<Comp id="b" options={options} />);
+    expect(result().data.items.slice()).toEqual(['a@0']);
+    expect(result()).toMatchObject({ isPlaceholderData: true, isLoading: false, isFetching: true });
+    await act(async () => resolve({ items: ['b@0'] }));
+    await findByText('b@0');
+    expect(result().isPlaceholderData).toBe(false);
+
+    act(() => {
+        void result().refetch();
+    });
+    expect(result()).toMatchObject({
+        isPlaceholderData: false,
+        isLoading: false,
+        isRefetching: true,
+    });
+    await act(async () => resolve({ items: ['b@0'] }));
+
+    act(() => {
+        void result().queryMore({ pagination: { offset: 1 } });
+    });
+    expect(result()).toMatchObject({
+        isPlaceholderData: false,
+        isLoading: false,
+        isFetchingMore: true,
+    });
+    await act(async () => resolve({ items: ['b@1'] }));
+    await findByText('b@0,b@1');
+});
+
 test('queryMore is rejected after the pagination option has loaded pages', async () => {
     const { root, result, render, Comp } = setup();
     const { findByText, rerender } = render(<Comp offset={0} />);

@@ -681,6 +681,71 @@ test('useQuery - placeholderData keeps previous data while a changed request is 
     unmount();
 });
 
+test.each([
+    { source: 'empty', keepPrevious: false, cached: false, expectedId: undefined },
+    { source: 'previous', keepPrevious: true, cached: false, expectedId: 'test' },
+    { source: 'cached', keepPrevious: true, cached: true, expectedId: 'b' },
+    { source: 'unchanged cache key', keepPrevious: false, cached: false, expectedId: undefined },
+])(
+    'useQuery identifies the displayed data on the first render of a new request ($source)',
+    async ({ source, keepPrevious, cached, expectedId }) => {
+        const { render, q, queryClient } = setup();
+        const nextItem = { ...itemData, id: 'b' };
+        if (cached) {
+            q.itemQuery2.setData(nextItem, { cacheKey: 'b', cacheTime: Infinity });
+        }
+        let resolveNext!: (item: typeof itemData) => void;
+        const next = new Promise<typeof itemData>((resolve) => {
+            resolveNext = resolve;
+        });
+        const getItem = vi.fn().mockResolvedValueOnce(itemData).mockReturnValueOnce(next);
+        const renders: {
+            data?: string;
+            isLoading: boolean;
+            isFetching: boolean;
+            isPlaceholderData: boolean;
+        }[] = [];
+        const Comp = observer(({ id }: { id: string }) => {
+            const { data, isLoading, isFetching, isPlaceholderData } = useQuery(q.itemQuery, {
+                request: { id },
+                cacheKey: source === 'unchanged cache key' ? 'shared-key' : id,
+                cacheTime: Infinity,
+                staleTime: Infinity,
+                meta: { getItem },
+                placeholderData: keepPrevious ? (previous) => previous : undefined,
+            });
+            renders.push({ data: data?.id, isLoading, isFetching, isPlaceholderData });
+            return <div>{data?.id}</div>;
+        });
+        const { findByText, rerender } = render(<Comp id="test" />);
+        await findByText('test');
+        renders.length = 0;
+        rerender(<Comp id="b" />);
+
+        const expected = {
+            data: expectedId,
+            isLoading: expectedId === undefined,
+            isFetching: !cached,
+            isPlaceholderData: keepPrevious && !cached,
+        };
+        expect(renders[0]).toEqual(expected); // Before the observer effect applies B's options.
+        expect(renders.at(-1)).toEqual(expected);
+        if (!cached) {
+            expect(queryClient.queryStore.getQueryData(ItemQuery, 'b')).toBeUndefined();
+            await act(async () => {
+                resolveNext(nextItem);
+                await next;
+            });
+        }
+        expect(renders.at(-1)).toEqual({
+            data: 'b',
+            isLoading: false,
+            isFetching: false,
+            isPlaceholderData: false,
+        });
+    },
+);
+
 test('useQuery - placeholderData keeps previous wrapper model across query instances', async () => {
     const { queries, render } = setupPlaceholderAttachmentQueries();
     let resolveNext!: (data: { attachment: { id: string } }) => void;
@@ -868,7 +933,7 @@ test.each([
         const getItem = vi.fn(() => response);
 
         const Comp = observer(() => {
-            const { data, isFetching } = useQuery(q.itemQuery, {
+            const { data, isFetching, isPlaceholderData } = useQuery(q.itemQuery, {
                 request: { id: 'test' },
                 meta: { getItem },
                 cacheKey,
@@ -876,7 +941,11 @@ test.each([
                 placeholderData: kind === 'value' ? placeholder : () => placeholder,
             });
             renderedData.push(data?.id ?? null);
-            return <div>{isFetching ? 'loading' : 'ready'}:{data?.id ?? 'empty'}</div>;
+            return (
+                <div data-placeholder={isPlaceholderData}>
+                    {isFetching ? 'loading' : 'ready'}:{data?.id ?? 'empty'}
+                </div>
+            );
         });
         const { container, unmount } = render(<Comp />);
 
@@ -886,6 +955,7 @@ test.each([
         expect(q.itemQuery.cachedAt).toBeUndefined();
         expect(queryClient.queryStore.getQueryData(ItemQuery, 'test')).toBeUndefined();
         expect.soft(container.textContent).toBe('loading:placeholder');
+        expect(container.firstElementChild?.getAttribute('data-placeholder')).toBe('true');
         expect(q.itemQuery.data?.id).toBe('placeholder');
         expect(renderedData).not.toContain(null);
 
@@ -894,6 +964,7 @@ test.each([
             await when(() => !q.itemQuery.isLoading);
         });
         expect(container.textContent).toBe('ready:test');
+        expect(container.firstElementChild?.getAttribute('data-placeholder')).toBe('false');
         expect(q.itemQuery.data?.id).toBe('test');
         expect(q.itemQuery.isFetched).toBe(true);
         if (cacheKey) {

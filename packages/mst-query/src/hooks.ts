@@ -1,6 +1,6 @@
 'use client';
 import { equal } from '@wry/equality';
-import { Instance, SnapshotIn, getEnv, isAlive, isStateTreeNode } from 'mobx-state-tree';
+import { Instance, SnapshotIn, getEnv, getSnapshot, isAlive, isStateTreeNode } from 'mobx-state-tree';
 import { useContext, useEffect, useRef, useState, type Context as ReactContext } from 'react';
 import { runInAction, when } from 'mobx';
 import {
@@ -20,6 +20,7 @@ import {
     EmptyPagination,
     EmptyRequest,
     isVariableEqual,
+    shouldRefetchRequest,
     QueryObserver,
     OptimisticRevertMode,
 } from './MstQueryHandler';
@@ -118,18 +119,27 @@ function useEntry<T extends QuerySource>(
         undefined,
     );
 
+    const variablesAtRender = isMap ? undefined : getSnapshot(query.variables);
+    const requestChanged = !isMap && shouldRefetchRequest(query.variables, options);
+    function applyOptions(observer: QueryObserver) {
+        const { variables } = observer.query;
+        // Recheck only if another observer changed the variables between render and commit.
+        observer.setOptions(
+            {
+                ...options,
+                request: isMap ? (variables.request ?? EmptyRequest) : options.request,
+                pagination: isMap ? (variables.pagination ?? EmptyPagination) : options.pagination,
+            },
+            !isMap && getSnapshot(variables) === variablesAtRender ? requestChanged : undefined,
+        );
+    }
+
     // Creating/attaching MST entries and starting requests happens only after commit.
     useEffect(() => {
         const next = runInAction(() => {
             const entry: any = collection ? collection.getOrCreate(options) : source;
             const observer = new QueryObserver(entry, true);
-            observer.setOptions({
-                ...options,
-                request: isMap ? (entry.variables.request ?? EmptyRequest) : options.request,
-                pagination: isMap
-                    ? (entry.variables.pagination ?? EmptyPagination)
-                    : options.pagination,
-            });
+            applyOptions(observer);
             setObserver(observer);
             return observer;
         });
@@ -139,13 +149,7 @@ function useEntry<T extends QuerySource>(
     useEffect(() => {
         // An observer unmounted by <Activity> is replaced on resume and must not resubscribe.
         if (observer?.isMounted && observer.query === query) {
-            observer.setOptions({
-                ...options,
-                request: isMap ? (query.variables.request ?? EmptyRequest) : options.request,
-                pagination: isMap
-                    ? (query.variables.pagination ?? EmptyPagination)
-                    : options.pagination,
-            });
+            applyOptions(observer);
         }
     }, [observer, query, options]);
 
@@ -157,7 +161,10 @@ function useEntry<T extends QuerySource>(
         placeholder.current = undefined;
     }
 
-    let data = query?.data ?? null;
+    const modelData = query?.data ?? null;
+    const modelHasPlaceholder = !!query?.__MstQueryHandler.hasPlaceholderData;
+    let data = requestChanged ? null : modelData;
+    let isPlaceholderData = data != null && modelHasPlaceholder;
     let placeholderOwner: QueryObserver['handler'] | undefined;
     const cached = options.cacheKey
         ? client.queryStore.getQueryData(
@@ -165,21 +172,29 @@ function useEntry<T extends QuerySource>(
               options.cacheKey,
           )
         : undefined;
-    const isHydrating = !query?.cachedAt && !!cached;
-    const hasInitialData = data == null && !query?.cachedAt && options.initialData != null;
-    if (data != null) {
-        previousData.current = { source, data, handler: query.__MstQueryHandler };
-        placeholder.current = undefined;
-    } else if (isHydrating || hasInitialData) {
+    const mounted = observer?.isMounted && observer.query === query;
+    const isHydrating =
+        !!cached &&
+        (isMap
+            ? modelData == null && !query?.cachedAt
+            : !mounted || observer.options.cacheKey !== options.cacheKey);
+    const hasInitialData = modelData == null && !query?.cachedAt && options.initialData != null;
+    if (modelData != null && !modelHasPlaceholder) {
+        previousData.current = { source, data: modelData, handler: query.__MstQueryHandler };
+    }
+    if (isHydrating || hasInitialData) {
         const type = collection ? collection.__entryType : query?.__MstQueryHandler.type;
         data = resolvePlaceholder(
             type!.properties.data,
             cached?.data ?? options.initialData,
             client.rootStore,
         );
+        isPlaceholderData = false;
+    } else if (data != null) {
+        if (!isPlaceholderData) placeholder.current = undefined;
     } else if (
         options.enabled &&
-        (!query?.error || (!isMap && !isVariableEqual(query.variables.request, options.request))) &&
+        (!query?.error || requestChanged) &&
         options.placeholderData !== undefined
     ) {
         if (isMap) placeholderOwner = previousData.current?.handler;
@@ -207,6 +222,7 @@ function useEntry<T extends QuerySource>(
             };
         }
         data = placeholder.current.data ?? null;
+        isPlaceholderData = data != null;
         if (!isMap && typeof options.placeholderData === 'function') {
             options = { ...options, placeholderData: () => data };
         }
@@ -218,7 +234,7 @@ function useEntry<T extends QuerySource>(
     const refetch = useEvent((params: Parameters<T['refetch']>[0] = {}) =>
         source.refetch((isMap ? { ...options, ...params } : params) as any),
     );
-    const error = isHydrating || hasInitialData ? null : (query?.error ?? null);
+    const error = requestChanged || isHydrating || hasInitialData ? null : (query?.error ?? null);
     const throwsError =
         !!error &&
         !errorResetBoundary.isReset() &&
@@ -226,15 +242,14 @@ function useEntry<T extends QuerySource>(
             ? options.throwOnError(error, query)
             : options.throwOnError);
     // Report the fetch the committed effect is about to start for missing data.
-    const willFetchOnMount =
-        !(observer?.isMounted && observer.query === query) &&
+    const willFetch =
+        (requestChanged || (!mounted && modelData == null)) &&
         !!options.enabled &&
         !hasInitialData &&
         !isHydrating &&
-        query?.data == null &&
         !query?.isPaused &&
         !throwsError;
-    const isFetching: boolean = (query?.isFetching ?? false) || willFetchOnMount;
+    const isFetching: boolean = (query?.isFetching ?? false) || willFetch;
     const status: 'pending' | 'error' | 'success' = error
         ? 'error'
         : data != null
@@ -245,6 +260,8 @@ function useEntry<T extends QuerySource>(
     }
     return {
         data: data as Entry<T>['data'],
+        /** True when the displayed data comes from placeholderData rather than the current request. */
+        isPlaceholderData,
         dataUpdatedAt: query?.__MstQueryHandler.cachedAt?.getTime(),
         error,
         status,

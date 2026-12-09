@@ -105,6 +105,20 @@ type MapExecution = {
     promise: Promise<{ result: QueryResult; response?: TrackedResponse }>;
 };
 
+export function shouldRefetchRequest(variables: any, options: any): boolean {
+    if (!options.enabled) return false;
+    if (typeof options.refetchOnChanged === 'function' && variables.request) {
+        return !!options.refetchOnChanged({
+            prevRequest: variables.request,
+            ...(variables.pagination ? { prevPagination: variables.pagination } : {}),
+        });
+    }
+    return (
+        (options.refetchOnChanged === 'all' || options.refetchOnChanged === 'request') &&
+        !isVariableEqual(variables.request, options.request)
+    );
+}
+
 export class QueryObserver {
     query: any;
     readonly handler: MstQueryHandler;
@@ -159,7 +173,7 @@ export class QueryObserver {
         this.isMounted = false;
     }
 
-    setOptions(options: any) {
+    setOptions(options: any, requestChanged?: boolean) {
         this.subscribe();
 
         const previousOptions = this.options;
@@ -177,26 +191,9 @@ export class QueryObserver {
 
             options.isRequestEqual = true;
             if (!this.handler.isQueryMap) {
-                const refetchRequest =
-                    options.refetchOnChanged === 'all' || options.refetchOnChanged === 'request';
-                if (options.enabled && refetchRequest) {
-                    options.isRequestEqual = isVariableEqual(
-                        this.query.variables.request,
-                        options.request,
-                    );
-                }
-                if (
-                    options.enabled &&
-                    typeof options.refetchOnChanged === 'function' &&
-                    this.query.variables.request
-                ) {
-                    options.isRequestEqual = !options.refetchOnChanged({
-                        prevRequest: this.query.variables.request,
-                        ...(this.query.variables.pagination
-                            ? { prevPagination: this.query.variables.pagination }
-                            : {}),
-                    });
-                }
+                options.isRequestEqual = !(
+                    requestChanged ?? shouldRefetchRequest(this.query.variables, options)
+                );
                 if (options.enabled) {
                     // A fixed pagination option is only an initial value, so queryMore may move on.
                     options.isPaginationChanged =
@@ -219,6 +216,9 @@ export class QueryObserver {
             const cacheEntry = options.cacheKey
                 ? this.queryStore.getQueryData(this.handler.type, options.cacheKey)
                 : undefined;
+            const shouldHydrateCache = this.handler.isQueryMap
+                ? !this.handler.cachedAt && !this.handler.isLoading
+                : !this.isMounted || previousOptions.cacheKey !== options.cacheKey;
 
             // Initial data seeds an empty query; remounting must not overwrite cached results.
             if (
@@ -234,31 +234,22 @@ export class QueryObserver {
                 if (isStale) {
                     this.handler.queryWhenChanged(options);
                 }
-            } else if (options.cacheKey) {
+            } else if (cacheEntry && (shouldHydrateCache || options.isRequestEqual)) {
                 // Apply cached data when entering the cache key, not on every render.
                 // Reapplying it after a failed refetch would erase the new error.
-                if (
-                    cacheEntry &&
-                    (this.handler.isQueryMap
-                        ? !this.handler.cachedAt && !this.handler.isLoading
-                        : !this.isMounted || previousOptions.cacheKey !== options.cacheKey)
-                ) {
+                if (shouldHydrateCache) {
                     this.handler.hydrate(cacheEntry.data, {
                         ...options,
                         initialDataUpdatedAt: cacheEntry.cachedAt,
                     });
                 }
 
-                const isStale = !cacheEntry || isDataStale(cacheEntry.cachedAt, options.staleTime);
+                const isStale = isDataStale(cacheEntry.cachedAt, options.staleTime);
                 if (isStale || this.handler.notInitialized) {
-                    if (cacheEntry) {
-                        this.handler.queryWhenChanged(options);
-                    } else {
-                        this.queryWithPlaceholder(options, false);
-                    }
+                    this.handler.queryWhenChanged(options);
                 }
             } else {
-                this.queryWithPlaceholder(options, true);
+                this.queryWithPlaceholder(options);
             }
         }
 
@@ -271,14 +262,14 @@ export class QueryObserver {
         this.updateFocusSubscription();
     }
 
-    private queryWithPlaceholder(options: any, clearOnRequestChange: boolean) {
+    private queryWithPlaceholder(options: any) {
         if (this.handler.isQueryMap) {
             void this.handler.queryWhenChanged(options).catch(() => {});
             return;
         }
         const previousData = this.query.data;
         if (options.placeholderData === undefined) {
-            if (clearOnRequestChange && !options.isRequestEqual) this.query.setData(null);
+            if (!options.isRequestEqual) this.query.setData(null);
             void this.handler.queryWhenChanged(options).catch(() => {});
             return;
         }
@@ -294,9 +285,9 @@ export class QueryObserver {
                     : options.placeholderData;
             if (data !== previousData) {
                 this.query.setData(data ?? null);
-                this.handler.markPlaceholderData();
             }
-        } else if (clearOnRequestChange && !options.isRequestEqual) {
+            this.handler.markPlaceholderData();
+        } else if (!options.isRequestEqual) {
             this.query.setData(null);
         }
     }
@@ -466,8 +457,8 @@ export class MstQueryHandler {
     private invalidationVersion = 0;
     private refetchAfterInvalidation = false;
     private variablesInitialized = false;
-    // The request version `data` belongs to; undefined for placeholder data
-    private dataRequestVersion?: number;
+    // The request version `data` belongs to; null for an explicitly applied placeholder.
+    private dataRequestVersion?: number | null;
     /** @internal How pages of a singleton have been loaded since its request was set. */
     paginationSource?: 'option' | 'queryMore';
 
@@ -502,7 +493,12 @@ export class MstQueryHandler {
         this.model.$treenode.registerHook('afterCreate', () => this.onAfterCreate());
         this.model.$treenode.registerHook('beforeDestroy', () => this.onBeforeDestroy());
 
-        makeObservable<MstQueryHandler, 'isQueryLoading' | 'pendingMutationCount'>(this, {
+        makeObservable<
+            MstQueryHandler,
+            'isQueryLoading' | 'pendingMutationCount' | 'dataRequestVersion'
+        >(this, {
+            dataRequestVersion: observable,
+            markPlaceholderData: action,
             isQueryLoading: observable,
             pendingMutationCount: observable,
             isLoading: computed,
@@ -1393,8 +1389,13 @@ export class MstQueryHandler {
     };
 
     /** @internal */
+    get hasPlaceholderData() {
+        return this.dataRequestVersion === null && this.model.data != null;
+    }
+
+    /** @internal */
     markPlaceholderData() {
-        this.dataRequestVersion = undefined;
+        this.dataRequestVersion = null;
     }
 
     hydrate = (data: any, options: any) => {
