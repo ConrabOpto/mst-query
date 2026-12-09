@@ -264,10 +264,13 @@ An infinite query can define `getRefetchPagination` to choose which rows a plain
 refreshes the loaded range. Explicit pagination takes precedence. Without this option,
 refetch keeps the current pagination. A refetch for a different request passes null as its data.
 
-`useInfiniteQuery` returns `isLoadingRequest` for controls that depend on the displayed rows.
-It is true while loading a replacement or while the hook request differs from the model request,
-including the render before the observer applies changed options. Loading another page of the
-same request leaves it false. A disabled observer can still report a mismatch.
+Use the `isLoading` returned by `useInfiniteQuery` to disable controls while the list loads
+or refreshes. When changing a filter triggers a new request, `isLoading` is true on the
+first render with that filter, even if the old rows are still visible. A filter change alone
+doesn't set it when fetching is disabled. Loading another page of the same list sets
+`isFetchingMore`, not `isLoading`, so the existing rows stay usable. For a spinner that
+also covers pagination, use `isLoading || isFetchingMore`. The model's `query.isLoading`
+is unchanged.
 
 Parallel `queryMore` calls can finish out of order and each calls `onQueryMore` while the
 request remains the same. Changing the request (for example, its filter) discards pending
