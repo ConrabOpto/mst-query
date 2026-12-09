@@ -328,6 +328,7 @@ export class MstQueryHandler {
 
     options: {
         endpoint: EndpointType;
+        getRefetchPagination?: (options: { data: any }) => any;
         onQueryMore?: (options: any) => void;
         meta?: { [key: string]: any };
         scope?: MutationScope;
@@ -742,6 +743,18 @@ export class MstQueryHandler {
     };
 
     refetch = (options: any = {}): Promise<() => any> => {
+        if (
+            this.options.getRefetchPagination &&
+            (options.pagination === undefined || options.pagination === EmptyPagination)
+        ) {
+            const sameRequest = isVariableEqual(this.model.variables.request, options.request);
+            options = {
+                ...options,
+                pagination: this.options.getRefetchPagination({
+                    data: sameRequest ? this.model.data : null,
+                }),
+            };
+        }
         this.isRefetching = true;
 
         options.request = options.request ?? this.model.variables.request;

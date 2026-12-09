@@ -51,6 +51,8 @@ type CreateInfiniteQueryOptions<
     TPagination extends IAnyType,
 > = CreateOptions<TData, TRequest> & {
     pagination?: TPagination;
+    /** Supplies pagination when refetch omits it. Data is null for a new request. */
+    getRefetchPagination?: (options: { data: Instance<TData> | null }) => SnapshotIn<TPagination>;
     endpoint?: (options: {
         request: Instance<TRequest>;
         pagination: Instance<TPagination>;
@@ -181,7 +183,11 @@ export function createInfiniteQuery<
             ),
         })
         .volatile((self) => ({
-            __MstQueryHandler: new MstQueryHandler(self, { endpoint, onQueryMore }),
+            __MstQueryHandler: new MstQueryHandler(self, {
+                endpoint,
+                onQueryMore,
+                getRefetchPagination: options.getRefetchPagination,
+            }),
             meta: {} as { [key: string]: any },
             isQuery: true,
             isInfinite: true,

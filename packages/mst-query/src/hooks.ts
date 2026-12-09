@@ -245,6 +245,9 @@ export function useInfiniteQuery<T extends Instance<InfiniteQueryReturnType>>(
         isLoading: query.isLoading,
         isRefetching: query.isRefetching,
         isFetchingMore: query.isFetchingMore,
+        isLoadingRequest:
+            (query.isLoading && !query.isFetchingMore) ||
+            !isVariableEqual(query.variables.request, options.request),
         query: query,
         refetch: query.refetch,
         isStale: query.__MstQueryHandler.isStale(options),
