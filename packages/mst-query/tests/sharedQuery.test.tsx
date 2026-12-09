@@ -610,6 +610,8 @@ test('previous model placeholders remain alive with cacheTime zero until replace
     });
     expect(isAlive(previousEntry)).toBe(true);
     expect(hook.result.current.data!.value).toBe('First');
+    expect(hook.result.current.isPlaceholderData).toBe(true);
+    expect(query.get({ id: 'b' })!.data).toBeNull();
     await act(async () => {
         response.resolve({ value: 'Second' });
     });
@@ -619,4 +621,5 @@ test('previous model placeholders remain alive with cacheTime zero until replace
     });
     expect(isAlive(previousEntry)).toBe(false);
     expect(hook.result.current.data!.value).toBe('Second');
+    expect(hook.result.current.isPlaceholderData).toBe(false);
 });

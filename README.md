@@ -295,11 +295,17 @@ global one when there is no boundary.
 Use `placeholderData` to keep previous data visible while a changed request is loading:
 
 ```tsx
-const { data, isLoading } = useQuery(messageStore.messageQuery, {
+const { data, isPlaceholderData } = useQuery(messageStore.messageQuery, {
     request: { id },
     placeholderData: (previousData) => previousData,
 });
+
+const canActOnRows = data != null && !isPlaceholderData;
 ```
+
+Both `useQuery` and `useInfiniteQuery` report `isPlaceholderData` from the first render of the
+new request. It is true only while the displayed data is a stand-in. Cached or newly fetched
+rows are not placeholders, including during a background refresh or while loading the next page.
 
 You can also pass custom data directly (`placeholderData: message`) or return it from a callback
 (`placeholderData: (previousData) => previousData ?? message`). The callback receives `null` when
