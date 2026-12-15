@@ -340,6 +340,13 @@ export class MstQueryHandler {
 
     abortController?: AbortController;
     private requestVersion = 0;
+    private pendingPages = new Set<
+        QueryIdentity & {
+            requestVersion: number;
+            signal: AbortSignal;
+            promise: Promise<any>;
+        }
+    >();
     private variablesInitialized = false;
 
     cachedAt?: Date;
@@ -723,21 +730,52 @@ export class MstQueryHandler {
         return executeMutation();
     };
 
-    queryMore = (options: any = {}): Promise<() => any> => {
+    queryMore = async (options: any = {}) => {
+        const request = options.request ?? this.model.variables.request;
+        const pagination = options.pagination ?? this.model.variables.pagination;
+        const meta = options.meta ?? this.options.meta;
+        const endpoint = this.options.endpoint ?? this.queryClient.config.queryOptions?.endpoint;
+
+        for (const page of this.pendingPages) {
+            if (
+                page.requestVersion === this.requestVersion &&
+                !page.signal.aborted &&
+                page.endpoint === endpoint &&
+                equal(page.meta, meta ?? {}) &&
+                isVariableEqual(page.request, request) &&
+                isVariableEqual(page.pagination, pagination)
+            ) {
+                return page.promise;
+            }
+        }
+
         this.pendingQueryMoreCount += 1;
         this.isFetchingMore = true;
-
-        options.request = options.request ?? this.model.variables.request;
-        options.pagination = options.pagination ?? this.model.variables.pagination;
-        options.meta = options.meta ?? this.options.meta;
-
         try {
-            return this.handleResponse(this.run(options), {
+            const response = this.run({ ...options, request, pagination, meta });
+            // MST reconciles variables in place. Keep this page's defaults and offset
+            // stable even when another page starts before this response is merged.
+            const variables = clone(this.model.variables);
+            const handled = this.handleResponse(response, {
                 shouldUpdate: false,
                 isQueryMore: true,
-                request: options.request,
-                pagination: options.pagination,
+                request: variables.request,
+                pagination: variables.pagination,
             });
+            // Share the applied result, not the callback that performs the merge.
+            const page = {
+                requestVersion: this.requestVersion,
+                request: variables.request,
+                pagination: variables.pagination,
+                meta: this.runIdentity!.meta,
+                endpoint,
+                signal: this.abortController!.signal,
+                promise: this.applyResponse(handled),
+            };
+            this.pendingPages.add(page);
+            const release = () => this.pendingPages.delete(page);
+            page.promise.then(release, release);
+            return page.promise;
         } catch (error) {
             this.finishQueryMore();
             throw error;

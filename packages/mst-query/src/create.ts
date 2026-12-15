@@ -225,10 +225,7 @@ export function createInfiniteQuery<
                 SnapshotIn<(typeof self)['variables']['request']>,
                 SnapshotIn<(typeof self)['variables']['pagination']>
             >,
-            queryMore: flow(function* (options: any) {
-                const next = yield self.__MstQueryHandler.queryMore(options);
-                return next();
-            }) as QueryReturn<
+            queryMore: ((options: any) => self.__MstQueryHandler.queryMore(options)) as QueryReturn<
                 (typeof self)['data'],
                 SnapshotIn<(typeof self)['variables']['request']>,
                 SnapshotIn<(typeof self)['variables']['pagination']>
