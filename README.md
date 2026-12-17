@@ -191,6 +191,24 @@ can take over the same instance.
 Their snapshots remain `{ data, variables }`. Use `createQueryMap` or `createInfiniteQueryMap`
 when multiple hooks need to coordinate requests through the same store property.
 
+### Request identity
+
+On singleton queries and infinite queries, the read-only `query.requestVersion`
+starts at zero and increases when the model adopts a different request. For example, switching
+filters from A to B and back to A gives versions 1, 2, and 3. Equivalent requests, refetches
+with the same request, and new pages keep the current version. Use it to reset transient UI
+state such as row measurements. The counter is local to the query instance and stays out of
+MST snapshots.
+
+Use `query.requestKey` to restore state such as scroll position when a user returns to a
+filter. The key is a deterministic string based on the stored request snapshot. Returning
+to A restores its original key. Pagination and `meta` are excluded. Reading the key requires
+a serializable request, just like query maps.
+
+For query maps, `query?.requestKey` is the selected entry's key, including its scope and
+any custom `requestKey` function. Switching entries changes the key. Each entry has its own
+version, so use the key to detect a switch. Keep saved state separate for each query or map.
+
 ### Status
 
 Hook results and query nodes have these status fields:
