@@ -135,6 +135,14 @@ function queryViews(handler: MstQueryHandler) {
         get error() {
             return handler.error;
         },
+        /** Increases when this instance's request changes, independently of pagination. */
+        get requestVersion() {
+            return handler.requestChangeCount;
+        },
+        /** Stable key for the stored request, including the scope of a map entry. */
+        get requestKey() {
+            return handler.requestKey;
+        },
         get isFetched() {
             return handler.isFetched;
         },

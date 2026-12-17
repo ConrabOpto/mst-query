@@ -453,7 +453,9 @@ export class MstQueryHandler {
     queryClient!: QueryClient<any>;
 
     abortController?: AbortController;
+    // Aborting invalidates pending work even when the stored request stays the same.
     private requestVersion = 0;
+    requestChangeCount = 0;
     private invalidationVersion = 0;
     private refetchAfterInvalidation = false;
     private variablesInitialized = false;
@@ -497,6 +499,7 @@ export class MstQueryHandler {
             MstQueryHandler,
             'isQueryLoading' | 'pendingMutationCount' | 'dataRequestVersion'
         >(this, {
+            requestChangeCount: observable,
             dataRequestVersion: observable,
             markPlaceholderData: action,
             isQueryLoading: observable,
@@ -600,6 +603,16 @@ export class MstQueryHandler {
             !this.isFetched &&
             !this.isLoading &&
             (!this.cachedAt || (!this.isQueryMap && !this.variablesInitialized))
+        );
+    }
+
+    get requestKey(): string {
+        return (
+            this.collectionKey ??
+            hashRequest({
+                scope: null,
+                request: this.requestSnapshot,
+            })
         );
     }
 
@@ -1344,14 +1357,23 @@ export class MstQueryHandler {
         this.variablesInitialized = true;
         if (!isRequestEqual) {
             this.requestVersion += 1;
+            this.requestChangeCount += 1;
             this.paginationSource = undefined;
         }
     }
 
+    private get requestSnapshot() {
+        return getSnapshot<{ request: unknown }>(this.model.variables).request;
+    }
+
     revertVariables() {
+        const previous = this.requestSnapshot;
         this.model.__MstQueryHandlerAction(() => {
             this.model.variables = this.previousVariables;
         });
+        if (!equal(previous, this.requestSnapshot)) {
+            this.requestChangeCount += 1;
+        }
     }
 
     prepareData(data: any) {
