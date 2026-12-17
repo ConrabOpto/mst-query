@@ -274,6 +274,13 @@ Loading another page sets `isFetchingMore`. You can disable selection with `isLo
 and keep it available during refreshes and pagination. For a spinner covering all three,
 use `isLoading || isRefetching || isFetchingMore`. The model's `query.isLoading` is unchanged.
 
+Both `useQuery` and `useInfiniteQuery` return a `query` whose read-only `requestVersion`
+starts at zero and increases when the model adopts a different request. For example, switching
+filters from A to B and back to A gives versions 1, 2, and 3. Equivalent requests, refetches
+with the same request, and new pages keep the current version. Use it to reset transient UI
+state such as row measurements. The counter is local to the query instance and stays out of
+MST snapshots.
+
 Parallel `queryMore` calls can finish out of order and each calls `onQueryMore` while the
 request remains the same. Changing the request (for example, its filter) discards pending
 pages from the previous request before they update models or call `onQueryMore`, even if

@@ -121,6 +121,10 @@ export function createQuery<TData extends IAnyType, TRequest extends IAnyType>(
             get isRefetching() {
                 return self.__MstQueryHandler.isRefetching;
             },
+            /** Increases when the request changes, independently of pagination. */
+            get requestVersion() {
+                return self.__MstQueryHandler.requestVersion;
+            },
             get isFetched() {
                 return self.__MstQueryHandler.isFetched;
             },
@@ -205,6 +209,10 @@ export function createInfiniteQuery<
             },
             get isFetchingMore() {
                 return self.__MstQueryHandler.isFetchingMore;
+            },
+            /** Increases when the request changes, independently of pagination. */
+            get requestVersion() {
+                return self.__MstQueryHandler.requestVersion;
             },
             get isFetched() {
                 return self.__MstQueryHandler.isFetched;

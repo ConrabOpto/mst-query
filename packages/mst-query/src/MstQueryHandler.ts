@@ -339,7 +339,7 @@ export class MstQueryHandler {
     queryClient!: QueryClient<any>;
 
     abortController?: AbortController;
-    private requestVersion = 0;
+    requestVersion = 0;
     private pendingPages = new Set<
         QueryIdentity & {
             requestVersion: number;
@@ -372,6 +372,7 @@ export class MstQueryHandler {
 
         makeObservable(this, {
             isLoading: observable,
+            requestVersion: observable,
             dataMatchesRequest: observable,
             isPageRun: observable,
             isRefetching: observable,
@@ -1009,10 +1010,18 @@ export class MstQueryHandler {
         }
     }
 
+    private get requestSnapshot() {
+        return getSnapshot<{ request: unknown }>(this.model.variables).request;
+    }
+
     revertVariables() {
+        const previous = this.requestSnapshot;
         this.model.__MstQueryHandlerAction(() => {
             this.model.variables = this.previousVariables;
         });
+        if (!equal(previous, this.requestSnapshot)) {
+            this.requestVersion += 1;
+        }
     }
 
     prepareData(data: any) {
